@@ -82,7 +82,7 @@ NODE="$(command -v node)"
 
 # ---------- 2. Tests ----------
 say "2. Checking the app (about 10 seconds)..."
-if ! (cd "$REPO" && "$NODE" --test app/test/ >"$REPO/setup/last-test.log" 2>&1); then
+if ! (cd "$REPO" && "$NODE" --test app/test/*.test.mjs >"$REPO/setup/last-test.log" 2>&1); then
   systemctl is-active --quiet "$SERVICE" 2>/dev/null && echo "The app that was already running has not been touched and keeps running."
   go_back_hint
   stop "Some tests failed, so nothing was changed. See setup/last-test.log, and please open an issue with it."

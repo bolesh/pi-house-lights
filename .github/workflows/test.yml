@@ -19,7 +19,7 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: node -v && uname -a && cat /etc/os-release | head -2
       - name: App tests
-        run: node --test app/test/
+        run: node --test app/test/*.test.mjs
       - name: Shell scripts
         run: |
           for f in setup/*.sh .github/installer-test.sh; do bash -n "$f"; done

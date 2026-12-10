@@ -90,7 +90,7 @@ Open <http://localhost:8090>. With `--pretend`, every light is a pretend one, so
 
 ## For Developers
 
-1. Plain Node.js, no packages to install. Tests: `node --test app/test/`.
+1. Plain Node.js, no packages to install. Tests: `node --test app/test/*.test.mjs`.
 2. `app/server` is the Pi side (web server, schedule, drivers in `app/server/drivers`), `app/web` is the page, `app/shared` is used by both.
 3. [AGENTS.md](AGENTS.md) explains the layout and rules for people and AI coding tools alike.
 

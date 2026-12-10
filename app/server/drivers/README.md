@@ -39,6 +39,6 @@ Rules every driver should follow:
 2. Add the kind to `KINDS` in `app/shared/kinds.js`: its name, how many bulbs it can take, `paint` (`"bulbs"` or `"one"`), a help line, and the fields the person types in Add A Light (with a check for each).
 3. Add one line to `MAKERS` in `index.mjs` (pass `home: ctx.home` on to the driver).
 4. Add tests in `app/test/drivers.test.mjs` (pretend the light's side, like the Tuya tests do).
-5. Run `node --test app/test/`, then add the light in Settings > Devices and run the test kit on it.
+5. Run `node --test app/test/*.test.mjs`, then add the light in Settings > Devices and run the test kit on it.
 
 `docs/teach-a-new-light.md` has a prompt that walks any AI through these steps with you.

@@ -50,7 +50,9 @@ test("PI-006: ready means the service is active and its own process answers as t
   assert.match(s, /setup\/ready\.mjs" --port "\$1" --pid "\$pid" --version "\$2"/);
   assert.match(s, /pid=\$pid,/); // a port is "the app's" only when the service's own process listens on it
   assert.match(s, /\[ "\$p" = "\$FIRST" \] && stop "Another program is using port/);
-  order(s, "--test app/test/", "port_user", 'sudo systemctl stop "$SERVICE"', 'sudo systemctl start "$SERVICE"', 'if ! wait_ready "$NEW"', 'echo "$NEW" >"$GOOD"');
+  order(s, "--test app/test/*.test.mjs", "port_user", 'sudo systemctl stop "$SERVICE"', 'sudo systemctl start "$SERVICE"', 'if ! wait_ready "$NEW"', 'echo "$NEW" >"$GOOD"');
+  // Node 22 (the version this script installs) does not take a folder after --test: the files are listed (the shell expands the pattern).
+  assert.ok(!/--test app\/test\/(\s|"|$)/m.test(s), "tests are run as a file list, not a folder");
   assert.equal(s.match(/>"\$GOOD"/g).length, 1, "last-good-version is written in one place only, after the new version is ready");
 });
 

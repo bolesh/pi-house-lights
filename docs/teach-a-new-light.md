@@ -34,7 +34,7 @@ Please:
 
 ## Trying It
 
-1. Put the files in place and run the tests from the repo folder: `node --test app/test/`. Paste any failures back to the AI.
+1. Put the files in place and run the tests from the repo folder: `node --test app/test/*.test.mjs`. Paste any failures back to the AI.
 2. Restart the app (`sudo systemctl restart pi-house-lights` on the Pi), add your light in Settings > Devices, and run the test kit.
 3. Tap **Copy Results For Your AI** and paste the results into the same chat. The AI can tell from them what to fix (for example, if the colors are in the wrong order, or only part of the strand lights).
 4. When it works, please share it: open a pull request or an issue with the driver, so others with the same light can use it.

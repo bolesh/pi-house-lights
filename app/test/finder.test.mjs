@@ -1,6 +1,11 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { Finder } from "../server/drivers/govee-finder.mjs";
+
+// The finder's waits use timers that do not keep the app running (unref), on purpose. Here nothing else would, so hold the process open
+// until these tests end (without this, Node on Linux ends a test while its command is still waiting).
+const keepAlive = setInterval(() => {}, 1000);
+after(() => clearInterval(keepAlive));
 
 const IDS = { l1: "AA:BB:CC:00:00:00:00:01", l2: "AA:BB:CC:00:00:00:00:02" };
 const BOTH = { "192.168.50.17": IDS.l1, "192.168.50.19": IDS.l2 };

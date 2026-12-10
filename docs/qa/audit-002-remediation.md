@@ -2,7 +2,7 @@
 
 Response to "Pi House Lights: Independent QA Audit #002". Each finding was checked against the code (and, for Tuya and WLED, against tinytuya's source and the WLED JSON API documentation) before anything was changed.
 
-Code commit: **87bc52a** (on top of f19de11). This report is in a later commit.
+Code commits: **87bc52a** (the fixes, on top of f19de11) and a follow-up commit with two fixes found by the first Linux run (see "Found By The Linux Run"). This report is in the follow-up commit.
 
 **This is not a production-ready claim.** Nothing was run on a Raspberry Pi, a WLED controller or a Tuya light. The hardware checklist is [docs/hardware-acceptance-tests.md](../hardware-acceptance-tests.md); every item is Not Run.
 
@@ -19,6 +19,7 @@ Code commit: **87bc52a** (on top of f19de11). This report is in a later commit.
 | TUYA-009 | Fragmentation during recovery | Confirmed | FIXED |
 | WLED-005 | Response structure not validated | Confirmed | FIXED; HARDWARE TEST REQUIRED |
 | TUYA-010 (new, found during this work) | 3.5 replies never matched | Confirmed from tinytuya's source | FIXED; HARDWARE TEST REQUIRED |
+| PI-008 (new, found by the Linux run) | The installer's test step could not run on Node 22 | Confirmed on GitHub Actions | FIXED |
 
 ## Findings
 
@@ -189,9 +190,20 @@ Code commit: **87bc52a** (on top of f19de11). This report is in a later commit.
 6. **Limitation:** Firmware older than the `v` option, or non-standard builds with another `brand`, are refused.
 7. **Hardware:** W1 and W12 (versions), and W11 (a non-WLED device).
 
+## Found By The Linux Run
+
+The first GitHub Actions run (87bc52a) found two problems that Windows (Node 26) did not show:
+
+1. **PI-008: the installer's tests never ran on Node 22.** `node --test app/test/` fails on Node 22 ("Cannot find module .../app/test"): from Node 21, the arguments after `--test` are file patterns, and a folder is not one. Node 20 and 26 accept it. The installer installs Node 22, so on a fresh Pi it would always have stopped at "Some tests failed". This was already the case after audit 001.
+   1. Fix: `node --test app/test/*.test.mjs` (the shell lists the files), in `setup/install.sh`, the CI workflow, README.md, AGENTS.md and the docs.
+   2. Regression test: `install.test.mjs` fails if the installer passes a folder.
+2. **The Govee finder tests were cancelled on Linux with Node 20** ("Promise resolution is still pending but the event loop has already resolved", 8 tests). The finder's 1.5-second waits use `unref` timers on purpose (they must not keep the app running), and in the tests nothing else held the process open.
+   1. Fix in the test file only: an interval holds the process open until the finder tests end.
+   2. The app code is unchanged.
+
 ## Tests
 
-1. **Windows 11, Node.js 26.13.1:** `node --test app/test/` gives **178 tests: 178 passed, 0 failed, 0 skipped** (153 before).
+1. **Windows 11, Node.js 26.13.1:** `node --test app/test/*.test.mjs` gives **178 tests: 178 passed, 0 failed, 0 skipped** (153 before).
    1. New files: `drivers-protocol.test.mjs` (17) and `install-ready.test.mjs` (3), plus fixtures in `app/test/fixtures/`.
    2. More tests in existing files: `network.test.mjs` (5 to 8) and `install.test.mjs` (4 to 6).
 2. **Browser walk-throughs** (Playwright, pretend lights): round 1, test kit and light kinds all pass. The kinds check now also expects the Light Check choice with Required selected.
@@ -202,7 +214,12 @@ Code commit: **87bc52a** (on top of f19de11). This report is in a later commit.
    3. `systemd-analyze verify` on the generated service file, plus a check that verify fails a broken one.
    4. The real installer scenario above (`.github/installer-test.sh`).
 
-   **The result of that run for 87bc52a was not available to the author when this report was written; check the repository's Actions tab.** Node 20 and 22 were not run locally (no Linux or older Node on the PC).
+   Results for 87bc52a:
+   1. Node 20: 173 passed and 8 cancelled (the finder tests above), and every audit 002 test passed.
+   2. Node 22: could not start (PI-008).
+   3. The later steps (ShellCheck, systemd-analyze, the installer run) did not run, because the test step failed first.
+
+   **The run for the follow-up commit was not available to the author when this report was written; check the repository's Actions tab.** Node 20 and 22 were not run locally (no Linux or older Node on the PC).
 5. **Changed existing tests, and why:**
    1. `drivers.test.mjs`:
       1. The WLED test uses the docs-shaped fixture, and its POST bodies include `"v": true` (WLED-005).
@@ -217,6 +234,7 @@ Code commit: **87bc52a** (on top of f19de11). This report is in a later commit.
       1. The service path is now `release/current`.
       2. The script test checks `/api/health` readiness, no longer `/api/session`.
    5. Tests building Wled or TuyaLight directly pass a fixed test home, so they do not depend on the test computer's own network.
+   6. `finder.test.mjs`: holds the process open while it runs (see Found By The Linux Run, item 2). No assertion changed.
 6. **New dependencies:** none. GitHub Actions uses `actions/checkout` and `actions/setup-node` for testing only.
 
 ## Remaining security concerns

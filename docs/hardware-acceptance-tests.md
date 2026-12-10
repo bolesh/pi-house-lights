@@ -1,6 +1,6 @@
 # Hardware Acceptance Tests
 
-The automated tests (`node --test app/test/`) use pretend lights and hand-made protocol messages. They cannot show that the app works on a real Raspberry Pi or a real light. This page is the checklist for that. **A test counts as passed only when someone has done it on real hardware and filled in the Result.**
+The automated tests (`node --test app/test/*.test.mjs`) use pretend lights and hand-made protocol messages. They cannot show that the app works on a real Raspberry Pi or a real light. This page is the checklist for that. **A test counts as passed only when someone has done it on real hardware and filled in the Result.**
 
 How to record a run: copy the table for what you tested into an issue, fill in Result (Pass / Fail / Not Run), the date, the hardware (Pi model, OS version, light model, WLED or Tuya protocol version) and notes.
 
