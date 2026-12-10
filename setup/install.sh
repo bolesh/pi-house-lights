@@ -95,7 +95,8 @@ main_pid() { systemctl show -p MainPID --value "$SERVICE" 2>/dev/null || echo 0;
 # Who listens on a port: "free", "app" (this app's service) or "other".
 port_user() {
   command -v ss >/dev/null || { echo free; return; }
-  local lines pid; lines="$(ss -ltnpH "sport = :$1" 2>/dev/null || true)"
+  # sudo: the service has a capability (port 80), so Linux hides which process it is from ordinary users, even the same one.
+  local lines pid; lines="$(sudo ss -ltnpH "sport = :$1" 2>/dev/null || true)"
   [ -n "$lines" ] || { echo free; return; }
   pid="$(main_pid)"
   if [ "$pid" != 0 ] && grep -q "pid=$pid," <<<"$lines"; then echo app; else echo other; fi

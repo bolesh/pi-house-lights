@@ -49,6 +49,7 @@ test("PI-006: ready means the service is active and its own process answers as t
   assert.match(s, /systemctl is-active --quiet "\$SERVICE" \|\| return 1/);
   assert.match(s, /setup\/ready\.mjs" --port "\$1" --pid "\$pid" --version "\$2"/);
   assert.match(s, /pid=\$pid,/); // a port is "the app's" only when the service's own process listens on it
+  assert.match(s, /lines="\$\(sudo ss -ltnpH/); // without sudo, ss cannot name the service's process (its capability hides it), so the app looked like "another program"
   assert.match(s, /\[ "\$p" = "\$FIRST" \] && stop "Another program is using port/);
   order(s, "--test app/test/*.test.mjs", "port_user", 'sudo systemctl stop "$SERVICE"', 'sudo systemctl start "$SERVICE"', 'if ! wait_ready "$NEW"', 'echo "$NEW" >"$GOOD"');
   // Node 22 (the version this script installs) does not take a folder after --test: the files are listed (the shell expands the pattern).
