@@ -5,7 +5,7 @@ Run your house's holiday lights from a Raspberry Pi: themes, schedules, holidays
 - **Themes:** 56 ready-made themes (Christmas, New Year's, every holiday through Thanksgiving, everyday whites and more) and an editor for your own: colors, motion (chase, twinkle, fade and more), speed, direction and brightness, with a live preview on a drawing of your house.
 - **Schedules:** a calendar of what plays each night, theme groups that pick a different theme every night, and playlists that change themes through the evening.
 - **Holidays:** built-in US holidays that turn on by themselves, at sunset for your town or at a set time.
-- **Your house:** the app draws your lights on your own house. Any AI chat can turn photos of your house into the drawing (see [Draw Your House](docs/draw-your-house.md)).
+- **Your house:** the app draws your lights on your own house, and you trace where each light hangs by tapping along it. Any AI chat turns photos of your house into the drawing before you set up the app (see [Draw Your House](docs/draw-your-house.md)).
 - **Add A Light test kit:** step-by-step tests that find out how your strand works (how many bulbs, which end is bulb 1, where it hangs) while you watch and tap answers.
 - **Pretend lights:** try everything on a computer before any real light is set up.
 
@@ -26,6 +26,7 @@ If you try a light marked "not yet", please open an issue with what worked and w
 2. **Raspberry Pi OS Lite** (64-bit is best). No screen or keyboard is needed.
 3. Lights from the list above, on the **same home network** as the Pi.
 4. A phone or computer to open the app.
+5. **A drawing of your house** (`house.json`). Make it first, with any AI chat and photos of your house: see [Draw Your House](docs/draw-your-house.md). The app has no built-in house: every light is traced on yours.
 
 ## Set Up On A Raspberry Pi
 
@@ -50,9 +51,10 @@ If you try a light marked "not yet", please open an issue with what worked and w
 6. **Create your password** with the setup code. Only someone who can see the Pi's screen or log in to it has the code, so nobody else on your network can take the app over before you do. To see the code again: `cat data/app/setup-code.txt` (in the pi-house-lights folder).
 7. **Follow Get Started on the Home page.** It lists the rest in order, with a button for each:
    1. **Set your town** for sunset times.
-   2. **Add your house drawing:** upload the house file an AI made from your photos (see [Draw Your House](docs/draw-your-house.md)), or use the example house for now. It is also in Settings > Devices > Your House.
-   3. **Add your first light:** pick its kind and where it hangs. You do not need to know how many bulbs it has.
-   4. **Test it:** the test kit opens right after you add a light. It counts the bulbs and finds which end is bulb 1 while you watch.
+   2. **Upload your house:** the `house.json` your AI made (see [Draw Your House](docs/draw-your-house.md)). It is also in Settings > Devices > Your House.
+   3. **Add your first light:** name it and pick its type (**Strand** or **Single Bulb**). Pick the side of the house it starts on, then trace where it hangs: tap along it on your house drawing, starting at bulb 1. When it goes around a corner or through the attic to another side, tap **Go To Next Side** and pick that side. A single bulb is one tap. You do not need to know how many bulbs a strand has.
+   4. **Connect it:** pick its brand (Govee, Lumary, Tuya / Smart Life), a generic controller (WLED), or a Pretend Light for trying the app, and type in how to reach it. Until then it shows as Not Connected and the app sends it nothing.
+   5. **Test it:** the test kit counts the bulbs and finds which end is bulb 1 while you watch.
 
 ## Try It On Your Computer First
 
@@ -62,7 +64,7 @@ With [Node.js](https://nodejs.org) 20 or newer:
     cd pi-house-lights
     node app/server/main.mjs --pretend
 
-Open <http://localhost:8090>. With `--pretend`, every light is a pretend one, so nothing on your network is touched. Add a Pretend Light in Settings > Devices to see themes play on the house drawing.
+Open <http://localhost:8090>. With `--pretend`, every light is a pretend one, so nothing on your network is touched. Upload a house drawing (one of the made-up houses in `examples/` works) and add a Pretend Light in Settings > Devices to see themes play on it.
 
 ## Everyday Use
 

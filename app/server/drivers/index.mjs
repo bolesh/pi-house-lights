@@ -1,21 +1,21 @@
 // Every kind of light the app can drive. To add one, see README.md in this folder.
-import { KINDS } from "../../shared/kinds.js";
+import { KINDS, driverOf } from "../../shared/kinds.js";
 import { pretendLight } from "./pretend.mjs";
-import { Strand } from "./govee.mjs";
+import { Strand, GoveeBulb } from "./govee.mjs";
 import { Wled } from "./wled.mjs";
 import { TuyaLight } from "./tuya.mjs";
 
 /** How to make each kind's driver. d: the saved light ({ id, driver, bulbs, ...its fields }). ctx: { govee() (the Govee finder, or null), log, home (network.mjs Home: where lights may be) }. */
 export const MAKERS = {
   pretend: () => pretendLight({ keep: false }),
-  govee: (d, ctx) => new Strand((c, x) => { const f = ctx.govee(); if (!f) throw new Error("not responding"); return f.command(d.id, c, x); }, { bulbs: d.bulbs, points: d.bulbs, exact: true, status: async () => ctx.govee()?.status(d.id) ?? null }),
+  govee: (d, ctx) => d.type === "bulb" ? new GoveeBulb((c, x) => { const f = ctx.govee(); if (!f) throw new Error("not responding"); return f.command(d.id, c, x); }, { status: async () => ctx.govee()?.status(d.id) ?? null }) : new Strand((c, x) => { const f = ctx.govee(); if (!f) throw new Error("not responding"); return f.command(d.id, c, x); }, { bulbs: d.bulbs, points: d.bulbs, exact: true, status: async () => ctx.govee()?.status(d.id) ?? null }),
   wled: (d, ctx) => new Wled(d.host, { bulbs: d.bulbs, home: ctx.home }),
   tuya: (d, ctx) => new TuyaLight({ id: d.device, host: d.host, key: d.key, version: d.version, log: ctx.log, home: ctx.home, unverified: d.check === "experimental" }),
 };
 
-/** The driver for one saved light. Lights that show one color at a time are wrapped so they can play any theme. */
+/** The driver for one saved light (Lumary uses Tuya's). Lights that show one color at a time are wrapped so they can play any theme. */
 export function makeDriver(d, ctx) {
-  const drv = MAKERS[d.driver](d, ctx);
+  const drv = MAKERS[driverOf(d.driver)](d, ctx);
   return KINDS[d.driver].paint === "one" ? oneColor(drv) : drv;
 }
 

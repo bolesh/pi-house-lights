@@ -28,11 +28,13 @@ export class TestKit {
   /** Show one pattern on a light. opt: { n (points), code (scene), section (1-15), color "#rrggbb" }. */
   async show(id, pattern, opt = {}) {
     const d = this.#driver(id), dev = this.#device(id);
-    if (!d || !dev) throw new Error("That light is not in Settings > Devices.");
+    if (!dev) throw new Error("That light is not in Settings > Devices.");
+    if (!d) throw new Error("Connect this light first: Settings > Devices > Connect.");
     if (!PATTERNS.includes(pattern)) throw new Error("Unknown test.");
     // Two strands (pair-first / pair-last): both show at once, to check where they start and where they meet.
     const two = pattern.startsWith("pair-"), w = two ? opt.with : null, d2 = w && this.#driver(w), dev2 = w && this.#device(w);
     if (two && (!d2 || !dev2 || w === id)) throw new Error("Pick the other strand.");
+    if ((dev.type === "bulb" || dev2?.type === "bulb") && (PER_BULB.has(pattern) || pattern === "motion")) throw new Error("This test is for strands, not single bulbs.");
     if ((d.oneColor || d2?.oneColor) && PER_BULB.has(pattern)) throw new Error("This kind of light shows one color for the whole strand, so this test does not apply. Answer No and go on.");
     if (this.#run && (this.#run.light !== id || (this.#run.with ?? null) !== w)) await this.stop();
     this.#halt();

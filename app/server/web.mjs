@@ -26,12 +26,12 @@ const fail = (message, status, code) => Object.assign(new Error(message), { stat
 // Playing something by hand ends a running test.
 const STATUS = { WAIT: 429, LOGIN: 401, EXISTS: 409, NONE: 409, OVERLAP: 409 };
 
-/** lights: the driver manager (its pretend ones can be told to stop answering). house(): the house drawing, as JSON text; example(): the example house, shown before login.
+/** lights: the driver manager (its pretend ones can be told to stop answering). house(): the house drawing, as JSON text; example(): what /house.json gives before login (no house: the login screen draws only the night sky).
  *  devicesChanged(): after a light is added, changed or removed. allowed(ip): who may open the page.
  *  health: { app, version, pid }, answered on /api/health to this Pi itself only (the installer checks it is really this app that answers). */
-export function makeServer({ store, director, auth, outages, history = null, lights = null, kit = null, house = () => "{}", example = () => '{"views":[]}', houseSave = () => ({ saved: false, problems: ["Not available."], warnings: [] }), houseExample = () => ({ saved: true }), houseOwn = () => false, allowed = atHome, health = null, findPlace = async () => [], devicesChanged = async () => {}, now = () => Date.now(), log = console.error }) {
+export function makeServer({ store, director, auth, outages, history = null, lights = null, kit = null, house = () => "{}", example = () => '{"views":[]}', houseSave = () => ({ saved: false, problems: ["Not available."], warnings: [] }), houseOwn = () => false, houseAt = () => null, allowed = atHome, health = null, findPlace = async () => [], devicesChanged = async () => {}, now = () => Date.now(), log = console.error }) {
   const id = (v) => (typeof v === "string" ? v : undefined);
-  const state = (rev) => ({ rev: store.rev, status: director.status(), test: kit?.status() ?? null, tests: kit?.results() ?? {}, houseOwn: houseOwn(), ...(rev !== store.rev && { data: view() }) });
+  const state = (rev) => ({ rev: store.rev, status: director.status(), test: kit?.status() ?? null, tests: kit?.results() ?? {}, houseOwn: houseOwn(), houseAt: houseAt(), ...(rev !== store.rev && { data: view() }) });
   function view() { const d = store.all(); return { devices: d.devices.map(forPage), themes: d.themes, trash: d.trash, groups: d.groups, playlists: d.playlists, schedules: d.schedules, nights: d.nights, settings: d.settings, holidays: d.holidays, special: d.special, categories: store.categories() }; }
   const pretend = () => lights?.pretendOnes ?? {};
   // Open before login.
@@ -48,9 +48,8 @@ export function makeServer({ store, director, auth, outages, history = null, lig
     // Add A Light test kit: one light at a time, while the person watches it.
     "/api/test/show": (b) => kit.show(id(b.id), id(b.pattern), { n: b.n, code: b.code, section: b.section, color: id(b.color), with: id(b.with) }),
     "/api/test/stop": () => kit.stop(),
-    // Your House: upload a house drawing (checked first), or go back to the example house.
+    // Your House: upload a house drawing (checked first).
     "/api/house": (b) => houseSave(typeof b.text === "string" ? b.text : ""),
-    "/api/house/example": () => houseExample(),
     "/api/test/answer": (b) => kit.answer(id(b.id), id(b.test), id(b.key), b.value),
     "/api/test/clear": (b) => kit.clear(id(b.id)),
     "/api/device": async (b) => { const d = store.saveDevice(b.device, id(b.id)); await devicesChanged(); return forPage(d); },
@@ -114,7 +113,7 @@ export function makeServer({ store, director, auth, outages, history = null, lig
         if (path === "/api/health") { if (!health || !isLoopback(req.socket.remoteAddress)) throw fail("Not found.", 404); return send(200, { ...health, ready: true }); }
         const token = tokenOf(req), loggedIn = auth.isLoggedIn(token);
         // Each visit renews the cookie, so a device in use stays logged in.
-        // Your own house only after login; before that, the example house (the login screen draws it).
+        // Your own house only after login; before that, an empty drawing.
         if (path === "/house.json") { res.writeHead(200, { ...HEADERS, "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store, private", Vary: "Cookie" }); return res.end(req.method === "HEAD" ? undefined : loggedIn ? house() : example()); }
         if (path === "/api/session") { if (loggedIn) auth.touch?.(token); return send(200, { hasPassword: auth.hasPassword, loggedIn, color: store.settings().buttonColor, pretend: Object.keys(pretend()).length > 0 }, loggedIn ? { "Set-Cookie": cookie(token) } : {}); }
         if (path.startsWith("/api/") && !loggedIn) throw fail("Log in first.", 401, "LOGIN");

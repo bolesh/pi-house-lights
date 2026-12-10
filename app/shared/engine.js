@@ -1,6 +1,8 @@
 // Theme engine. Pure code with no I/O, used by both the Pi player and the browser preview.
 // Lights are data, not code: each one the viewer adds in Settings > Devices is
-// { id, name, driver, bulbs, route: [[view, x1, y1, x2, y2, bulbs?], ...] }, saved in app.json "devices".
+// { id, name, type, driver, bulbs, route: [[view, x1, y1, x2, y2, bulbs?], ...] }, saved in app.json "devices".
+// type: "strand" (bulbs along the route) or "bulb" (one bulb at one spot: route is a single part with no length).
+// driver: how the app talks to it (shared/kinds.js), or null until the light is connected.
 export const MOTIONS = ["still", "chase", "fade", "twinkle", "wave", "toggle"];
 export const DIRECTIONS = ["ltr", "rtl", "bounce", "center-out", "edges-in"];
 export const ARRANGEMENTS = ["repeating", "blocks", "gradient"];
@@ -12,6 +14,21 @@ export const MAX_BULBS = 300;
 
 /** The ids of the lights in the app, in the order they were added. */
 export const lightIds = (data) => (data?.devices ?? []).map((d) => d.id);
+
+/** Where It Hangs is traced as "legs": the taps on one side of the house, in order ({ view, pts: [[x, y], ...] }).
+ *  routeOf turns them into a route: one part per two taps in a row; a leg with one tap is a part with no length (a single spot).
+ *  Going to the next side (around a corner, or hidden through an attic) is simply the next leg, so nothing is drawn in between. */
+export const routeOf = (legs) => legs.flatMap((L) => (L.pts.length === 1 ? [[L.view, ...L.pts[0], ...L.pts[0]]] : L.pts.slice(1).map((p, i) => [L.view, ...L.pts[i], ...p])));
+/** A saved route back into legs, to change it: parts that join on the same side are one leg. */
+export function legsOf(route) {
+  const legs = [];
+  for (const [v, x1, y1, x2, y2] of route) {
+    const L = legs[legs.length - 1], e = L?.pts[L.pts.length - 1];
+    if (L && L.view === v && e[0] === x1 && e[1] === y1) { if (x2 !== x1 || y2 !== y1) L.pts.push([x2, y2]); }
+    else legs.push({ view: v, pts: x1 === x2 && y1 === y2 ? [[x1, y1]] : [[x1, y1], [x2, y2]] });
+  }
+  return legs;
+}
 
 /** How many bulbs each part of a route gets: the counts given, or shared out by length when a part has none (or they do not add up). */
 export function split(route, bulbs) {
@@ -39,6 +56,7 @@ export function layout(devices = [], center = null) {
       }
     });
     const front = bulbs.filter((x) => x.view === "front"), near = center === null ? null : front.reduce((a, x) => (!a || Math.abs(x.x - center) < Math.abs(a.x - center) ? x : a), null);
+    if (d.type === "bulb") { const r = route[0]; out[d.id] = { n: 1, one: true, bulbs: r ? [{ view: r[0], x: r[1], y: r[2], point: 0 }] : [], mid: 0 }; continue; }
     out[d.id] = { n, bulbs, mid: near ? near.point : frontHi >= 0 ? (frontLo + frontHi) / 2 : (n - 1) / 2 };
   }
   return out;
@@ -74,6 +92,15 @@ export function pointColor(th, i, n, t, mid = (n - 1) / 2, solid = false) {
   return col.map((v) => clamp(Math.round(v * bright), 0, 255));
 }
 
+/** A single bulb: it cannot show a pattern, so it steps through the theme's colors, one at a time (Gradient blends from one to the
+ *  next). Speed sets how long each color stays: about 6 seconds slow, 1 second fast. Fade, Twinkle and Wave dim it as they would a bulb on a strand. */
+export function bulbColor(th, t) {
+  const c = th.colors.map(rgb), k = c.length, hold = 6 - (th.speed / 100) * 5, g = t / hold, j = Math.floor(g) % k;
+  const col = th.arrangement === "gradient" && k > 1 ? mix(c[j], c[(j + 1) % k], g - Math.floor(g)) : c[j];
+  const s = t * rate(th), bright = th.motion === "fade" ? 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(s)) : th.motion === "twinkle" ? 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(s * 0.8)) ** 2 : th.motion === "wave" ? 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(s * 0.7)) : 1;
+  return col.map((v) => clamp(Math.round(v * bright), 0, 255));
+}
+
 /** Direction one strand moves in. A theme can give each strand its own (dirEach), e.g. two strands that start at the front door and run opposite ways. */
 export const dirOf = (th, id) => (th.dirEach ? th.dirs?.[id] ?? th.direction : th.direction);
 /** Motion and speed of one strand. A theme can give each strand its own (motionEach), e.g. Chase on one strand and Twinkle on another. */
@@ -93,7 +120,8 @@ export function frame(th, t, lay) {
   const out = {};
   for (const id of th.lights) {
     if (!lay[id]) continue;
-    const { n, mid } = lay[id], own = strand(th, id);
+    const { n, mid, one } = lay[id], own = strand(th, id);
+    if (one) { out[id] = [bulbColor(own, t)]; continue; }
     out[id] = Array.from({ length: n }, (_, i) => pointColor(own, i, n, t, mid));
   }
   return out;

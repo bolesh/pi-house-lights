@@ -2,12 +2,12 @@
 import * as E from "/shared/engine.js";
 import * as R from "/shared/schedule.js";
 import * as HD from "/shared/holidays.js";
-import { KINDS } from "/shared/kinds.js";
+import { KINDS, TYPES, GROUPS } from "/shared/kinds.js";
 
 const $ = (q) => document.querySelector(q), still = matchMedia("(prefers-reduced-motion:reduce)").matches;
-/** The house drawing (house.json) and where every bulb sits. _demo is the strand the login screen shows on the house's first run. */
-let HOUSE = { views: [], runs: [] }, VIEWS = [], LAY = {}, layKey = 0;
-const relayout = () => { LAY = E.layout([...(S.devices ?? []), { id: "_demo", bulbs: 40, route: HOUSE.runs[0]?.path ?? [] }], HOUSE.frontCenter ?? null); layKey++; };
+/** The house drawing (the house.json the viewer uploaded; none until then) and where every bulb sits. */
+let HOUSE = { views: [] }, VIEWS = [], LAY = {}, layKey = 0;
+const relayout = () => { LAY = E.layout(S.devices ?? [], HOUSE.frontCenter ?? null); layKey++; };
 const IDS = () => E.lightIds(S);
 /** A light's name. LN[id] reads like a list, for any light. */
 const LN = new Proxy({}, { get: (_, id) => S.devices?.find((d) => d.id === id)?.name ?? "Removed Light" });
@@ -39,9 +39,9 @@ async function ask(path, body) {
 async function act(path, body = {}) { const r = await ask(path, body); if (!r.ok && r.error) toast(r.error); return r; }
 /** For dialogs: an error shows inside, and the dialog stays open. */
 async function inDlg(path, body) { const r = await ask(path, body); if (r.ok) return r; const p = $("#derr"); if (p && r.error) { p.textContent = r.error; p.scrollIntoView({ block: "nearest" }); } return false; }
-let lastLights = "", lastMinute = "", houseOwn = false, testsAll = {}; // houseOwn: an uploaded house drawing is in use; testsAll: the test kit's answers
+let lastLights = "", lastMinute = "", houseOwn = false, houseAt = null, testsAll = {}; // houseOwn: an uploaded house drawing is in use; testsAll: the test kit's answers
 function take(j) {
-  const ownNow = j.houseOwn === true, ownMoved = ownNow !== houseOwn; houseOwn = ownNow; testsAll = j.tests ?? {};
+  const ownNow = j.houseOwn === true, ownMoved = ownNow !== houseOwn || (j.houseAt ?? null) !== houseAt; houseOwn = ownNow; houseAt = j.houseAt ?? null; testsAll = j.tests ?? {};
   const data = j.data && j.rev !== rev, lightsNow = JSON.stringify([j.status.lights, j.status.trial]), minuteNow = j.status.date + j.status.minute;
   if (j.data) { const moved = JSON.stringify(S.devices) !== JSON.stringify(j.data.devices); S = j.data; rev = j.rev; HD.setPlace(S.settings.place); if (moved) relayout(); if (!picking) setColor(S.settings.buttonColor); }
   ST = j.status; tkFollow(j);
@@ -57,11 +57,14 @@ function take(j) {
   if ((data || L) && screen === "lights" && !sliding) lights();
 }
 const busyInput = () => ["INPUT", "SELECT"].includes(document.activeElement?.tagName) && document.activeElement.type !== "range";
-let timer = 0, polling = false;
+let timer = 0, polling = null;
+/** Gets the latest state. If one is already on its way (it may have left before a change was saved), waits for it, then gets a fresh one. */
 async function poll() {
   clearTimeout(timer);
-  if (screen === "login" || polling) return;
-  polling = true; if (!document.hidden) await ask("/api/state?rev=" + encodeURIComponent(rev)); polling = false;
+  if (screen === "login") return;
+  if (polling) { await polling; if (polling) return polling; }
+  polling = (async () => { if (!document.hidden) await ask("/api/state?rev=" + encodeURIComponent(rev)); })();
+  try { await polling; } finally { polling = null; }
   clearTimeout(timer); timer = setTimeout(poll, 2000);
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
@@ -75,12 +78,13 @@ async function session() {
   if (!s.loggedIn) { first = !s.hasPassword; if (screen !== "login") go("login"); return; }
   await enter();
 }
-/** The house drawing: the viewer's own house.json, or the example house. */
+/** The house drawing: the viewer's own house.json. Before one is uploaded (and before login) there is none: only the night sky. */
 async function loadHouse() {
- try { const r = await fetch("/house.json", { signal: AbortSignal.timeout(12000) }); const h = await r.json(); if (Array.isArray(h.views) && h.views.length) HOUSE = { views: h.views, runs: Array.isArray(h.runs) ? h.runs : [] }; } catch { setTimeout(loadHouse, 5000); return; }
- VIEWS = HOUSE.views.map((v) => [v.id, v.name]); if (!VIEWS.some((v) => v[0] === view)) view = VIEWS[0][0];
+ try { const r = await fetch("/house.json", { signal: AbortSignal.timeout(12000) }); const h = await r.json(); HOUSE = Array.isArray(h.views) && h.views.length ? { views: h.views, frontCenter: Number.isFinite(h.frontCenter) ? h.frontCenter : null } : { views: [] }; } catch { setTimeout(loadHouse, 5000); return; }
+ VIEWS = HOUSE.views.map((v) => [v.id, v.name]); if (VIEWS.length && !VIEWS.some((v) => v[0] === view)) view = VIEWS[0][0];
  for (const box of ["#views", "#eviews", "#lviews"]) { $(box).innerHTML = ""; VIEWS.forEach(([id, n]) => { const b = document.createElement("button"); b.textContent = n; b.dataset.view = id; b.onclick = () => { view = id; paint(); }; $(box).append(b); }); }
  relayout(); paint();
+ if (screen === "settings" && setTab === "devices" && !dlg.open) settings();
 }
 async function enter() { const r = await ask("/api/state"); if (r.ok) { loadHouse(); go("home"); poll(); } else if (r.code === "DOWN") setTimeout(session, 3000); }
 
@@ -111,17 +115,17 @@ function colors(list, t) { const out = {}, by = new Map(); for (const x of list)
 
 // ---------- Drawing ----------
 // The house comes from house.json. Shapes: r roof, w siding, b board and batten, l near wall, o garage door, g lit window, d dark window,
-// s slider window, k porch shade, t trim, e door (see the key in web/house.json).
+// s slider window, k porch shade, t trim, e door (see the key in examples/single-story-house.json).
 const FILL={h:"#f0b765",s:"#101b27",i:"#101b27",p:"#f0b765",q:"#101b27",r:"#212b36",w:"#2d3843",b:"#34404b",l:"#33404b",o:"#46525d",g:"#f0b765",d:"#101b27",k:"#17212b",t:"#5a6873",e:"#141c25"};
 const pts=p=>p.split(" ").map(q=>q.split(",").map(Number));
 function path(x,p){x.beginPath();p.forEach(([a,b],i)=>i?x.lineTo(a,b):x.moveTo(a,b));x.closePath()}
-function scene(W,Hh,dpr){ // everything that does not move
+function scene(W,Hh,dpr,vw=view,skip=null){ // everything that does not move. vw: which side; skip: a light whose wire is not drawn (it is being traced)
  const c=document.createElement("canvas");c.width=W*dpr;c.height=Hh*dpr;const x=c.getContext("2d");x.scale(dpr,dpr);
  const g=x.createLinearGradient(0,0,0,Hh);g.addColorStop(0,"#08111c");g.addColorStop(.55,"#142c42");g.addColorStop(.85,"#28465a");x.fillStyle=g;x.fillRect(0,0,W,Hh);
  for(let i=0;i<90;i++){const a=(i*137.5)%W,b=(i*i*31.7)%(Hh*.6);x.fillStyle=`rgba(230,240,255,${.12+(i%5)*.1})`;x.beginPath();x.arc(a,b,i%7?.7:1.2,0,7);x.fill()}
  const v=place(W,Hh);x.save();x.translate(v.ox,v.oy);x.scale(v.s,v.s);
  x.fillStyle="#10202c";x.beginPath();x.moveTo(-2000,440);for(let i=-2000;i<3000;i+=40)x.lineTo(i,372+18*Math.sin(i*.011)+10*Math.sin(i*.047)+(i%80?0:-9));x.lineTo(3000,440);x.fill();
- for(const[k,s]of HOUSE.views.find(q=>q.id===view)?.shapes??[]){const p=pts(s);path(x,p);x.fillStyle=FILL[k];x.fill();x.save();path(x,p);x.clip();
+ for(const[k,s]of HOUSE.views.find(q=>q.id===vw)?.shapes??[]){const p=pts(s);path(x,p);x.fillStyle=FILL[k];x.fill();x.save();path(x,p);x.clip();
   const xs=p.map(q=>q[0]),ys=p.map(q=>q[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
   x.lineWidth=1;x.strokeStyle="#0000002e";
   if(k==="w"||k==="l")for(let y=y0;y<y1;y+=7){x.beginPath();x.moveTo(x0,y);x.lineTo(x1,y);x.stroke()}
@@ -131,9 +135,11 @@ function scene(W,Hh,dpr){ // everything that does not move
   if("gdhipqs".includes(k)){if("ghp".includes(k)){const w=x.createLinearGradient(0,y0,0,y1);w.addColorStop(0,"#ffd793");w.addColorStop(1,"#c98a45");x.fillStyle=w;x.globalAlpha=.82;x.fillRect(x0,y0,x1-x0,y1-y0);x.globalAlpha=1}
    x.strokeStyle="#7d8a95";x.lineWidth=6;x.strokeRect(x0,y0,x1-x0,y1-y0);x.lineWidth=1.8;x.beginPath();if("gds".includes(k)){x.moveTo((x0+x1)/2,y0);x.lineTo((x0+x1)/2,y1)}if(!"pqs".includes(k)){x.moveTo(x0,(y0+y1)/2);x.lineTo(x1,(y0+y1)/2)}x.stroke()}
   x.restore()}
- x.lineJoin="miter";x.lineCap="butt";for(const[col,w,dy]of[["#161e27",5,-9],["#74828e",6,-4]]){x.strokeStyle=col;x.lineWidth=w;x.beginPath();for(const d of S.devices??[]){let px,py;for(const[a,x1,y1,x2,y2]of d.route)if(a===view){if(px!==x1||py!==y1)x.moveTo(x1,y1+dy);x.lineTo(x2,y2+dy);px=x2;py=y2}}x.stroke()}
+ x.lineJoin="miter";x.lineCap="butt";for(const[col,w,dy]of[["#161e27",5,-9],["#74828e",6,-4]]){x.strokeStyle=col;x.lineWidth=w;x.beginPath();for(const d of S.devices??[]){if(d.id===skip)continue;let px,py;for(const[a,x1,y1,x2,y2]of d.route)if(a===vw){if(px!==x1||py!==y1)x.moveTo(x1,y1+dy);x.lineTo(x2,y2+dy);px=x2;py=y2}}x.stroke()}
+ for(const d of S.devices??[])if(d.type==="bulb"&&d.id!==skip)for(const[a,x1,y1]of d.route)if(a===vw){x.fillStyle="#161e27";x.beginPath();x.arc(x1,y1-4,7,0,7);x.fill();x.fillStyle="#74828e";x.beginPath();x.arc(x1,y1,4.5,0,7);x.fill()}
  x.restore();
  const gy=v.oy+440*v.s,l=x.createLinearGradient(0,gy,0,Hh);l.addColorStop(0,"#13232b");l.addColorStop(1,"#0b1622");x.fillStyle=l;x.fillRect(0,gy,W,Hh-gy+1);
+ if(!HOUSE.views.length&&screen!=="login"){x.font="600 16px system-ui, sans-serif";x.textAlign="center";x.fillStyle="#9fb3c4";x.fillText("Your house shows here once you upload it.",W/2,gy-0.3*(gy-v.oy-300*v.s))}
  return c}
 function place(W,Hh){const s=Math.min(W/880,(Hh*.8)/420);return{s,ox:(W-900*s)/2,oy:Hh*.8-440*s}}
 function glow(x,X,Y,rx,ry,c,a){if(!a||c[0]+c[1]+c[2]<6)return;x.save();x.translate(X,Y);x.scale(1,ry/rx);const g=x.createRadialGradient(0,0,0,0,0,rx);g.addColorStop(0,`rgba(${c},${a})`);g.addColorStop(.45,`rgba(${c},${a*.35})`);g.addColorStop(1,`rgba(${c},0)`);x.fillStyle=g;x.fillRect(-rx,-rx,2*rx,2*rx);x.restore()}
@@ -155,13 +161,18 @@ function house(cv, list, t) {
 }
 // A theme preview: one bowed strand per light (up to 3), each moving its own way. The dip is capped (22) so one strand on a card is no slacker than two. data-l lists the lights that will light; the others are drawn dark.
 // With no lights yet, one strand shows the theme. data-hide: draw nothing when none of them will light.
+// More than one strand only when the strands hang at different heights (a two-story house, high and low): otherwise one strand shows the theme.
+let stackKey=null,stackIds=[];
+function stacked(){const ds=S.devices??[];if(ds===stackKey)return stackIds;stackKey=ds;
+ const ys=ds.filter(d=>d.type!=="bulb"&&d.route?.length).map(d=>({id:d.id,y:d.route.reduce((a,p)=>a+p[2]+p[4],0)/(2*d.route.length)})).sort((a,b)=>a.y-b.y);
+ return stackIds=ys.length>1&&ys.at(-1).y-ys[0].y>60?ys.slice(0,3).map(v=>v.id):[];}
 function string(cv,th,t,pw=1){
  const W=cv.clientWidth,Hh=cv.clientHeight,dpr=Math.min(2,devicePixelRatio||1),G=cv._g;if(!W)return;if(cv.width!==Math.round(W*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(Hh*dpr)}
  const x=cv.getContext("2d");x.setTransform(dpr,0,0,dpr,0,0);x.globalCompositeOperation="source-over";x.clearRect(0,0,W,Hh);
  if(G&&G.hide&&!G.on.length)return;
- const ids=cv.dataset.one?[]:IDS().slice(0,3),rows=ids.length?ids:[null],nr=rows.length; // data-one: a single strand (Motion tiles, Direction tiles per strand)
+ const one=cv.dataset.one,ids=one?(IDS().includes(one)?[one]:[]):stacked(),rows=ids.length?ids:[null],nr=rows.length; // data-one: a single strand (Motion tiles, Direction tiles per strand); data-one="<light id>": just that light (Lights page)
  const z0=W<90?.6:1,n=Math.max(z0<1?5:9,Math.round(W/17)),half=Hh/nr,z=Math.min(z0,Math.max(.5,half/30)),[tp,pd]=half<20?[1,10]:half<35?[4,18]:[8,26],a=(.35+.65*th.brightness/100)*pw;
- rows.forEach((id,k)=>{const on=id===null||(G?G.on.includes(id):th.lights.includes(id)),dt=id?E.withDir(th,id):th,room=Math.max(2,half-pd),sag=Math.min(room,22),Y=u=>k*half+tp+(room-sag)/2+sag*(1-(2*u-1)**2);x.globalCompositeOperation="source-over";x.strokeStyle="#40586a";x.lineWidth=k?2:1.6;x.beginPath();for(let i=0;i<=30;i++){const u=i/30;i?x.lineTo(u*W,Y(u)):x.moveTo(0,Y(0))}x.stroke();
+ rows.forEach((id,k)=>{if(id&&S.devices?.find(v=>v.id===id)?.type==="bulb"){const on=G?G.on.includes(id):th.lights.includes(id),c=E.bulbColor(E.strand(th,id),t),X=W/2,y=Hh/2,b=on?a:0;x.globalCompositeOperation="lighter";glow(x,X,y,30,30,c,.42*b);glow(x,X,y,12,14,c,b);x.globalCompositeOperation="source-over";x.fillStyle=b?`rgba(${c},${b})`:"#2c4152";x.beginPath();x.ellipse(X,y,6,8.5,0,0,7);x.fill();return}const on=id===null?!G||G.on.length>0:(G?G.on.includes(id):th.lights.includes(id)),dt=id?E.withDir(th,id):th,room=Math.max(2,half-pd),sag=Math.min(room,22),Y=u=>k*half+tp+(room-sag)/2+sag*(1-(2*u-1)**2);x.globalCompositeOperation="source-over";x.strokeStyle="#40586a";x.lineWidth=k?2:1.6;x.beginPath();for(let i=0;i<=30;i++){const u=i/30;i?x.lineTo(u*W,Y(u)):x.moveTo(0,Y(0))}x.stroke();
  x.globalCompositeOperation="lighter";for(let i=0;i<n;i++){const u=(i+.5)/n,c=E.pointColor(dt,i,n,t),X=u*W,y=Y(u)+6*z,b=on?a:0;glow(x,X,y,19*z,19*z,c,.42*b);glow(x,X,y,7.5*z,9*z,c,1*b);x.fillStyle=b?`rgba(${c},${b})`:"#2c4152";x.beginPath();x.ellipse(X,y,3.8*z,5.2*z,0,0,7);x.fill()}})}
 
 // ---------- Home ----------
@@ -646,7 +657,7 @@ let sliding = null;
 function lights() {
  if (!IDS().length) { $("#lform").innerHTML = '<div class="lhead"><h1>Lights</h1></div>' + noLights("Each light you add gets a switch and a brightness slider here."); return; }
  $("#lform").innerHTML = '<div class="lhead"><h1>Lights</h1><button class="btn" data-a="lall" data-v="1">All On</button><button class="btn" data-a="lall" data-v="0">All Off</button></div><p class="hint" style="margin:0 0 4px">Changes here are temporary. The next schedule resets them.</p>'
- + IDS().map((l) => { const x = ST.lights[l] ?? {}, o = !!x.on, no = !!x.error, v = x.brightness ?? shown[l].level; return '<section class="light' + (o ? " lit" : "") + '"><div class="st"><div><b>' + esc(LN[l]) + '</b><p class="' + (no ? "no" : "") + '">' + (no ? "Not Responding" : o ? esc(theme(x.theme)?.name ?? "On") : "Off") + '</p></div>' + sw("lsw", l, o, LN[l]) + '</div><canvas data-t="live:' + l + '" data-l="' + l + '" aria-hidden="true"></canvas><div class="br"><span>Brightness</span>' + range("live:" + l, v, 5, 100, LN[l] + " brightness", o ? "" : "disabled") + '<b>' + v + '%</b></div></section>'; }).join("");
+ + IDS().map((l) => { const x = ST.lights[l] ?? {}, o = !!x.on, no = !!x.error, v = x.brightness ?? shown[l].level, off = x.connected === false; return '<section class="light' + (o ? " lit" : "") + '"><div class="st"><div><b>' + esc(LN[l]) + '</b><p class="' + (no || off ? "no" : "") + '">' + (off ? "Not Connected" : no ? "Not Responding" : o ? esc(theme(x.theme)?.name ?? "On") : "Off") + '</p></div>' + (off ? '<button class="btn" data-a="devconn" data-v="' + l + '">Connect</button>' : sw("lsw", l, o, LN[l])) + '</div><canvas data-t="live:' + l + '" data-l="' + l + '" data-one="' + l + '" aria-hidden="true"></canvas><div class="br"><span>Brightness</span>' + range("live:" + l, v, 5, 100, LN[l] + " brightness", o ? "" : "disabled") + '<b>' + v + '%</b></div></section>'; }).join("");
  strings.clear(); seen.disconnect(); live($("#lform"));
 }
 /** A slider sends at most one change at a time, and always ends on where it was left. */
@@ -689,15 +700,15 @@ const fold = (id, title, body) => '<details class="fold" data-fold="' + id + '"'
 let setTab = "general"; try { const v = localStorage.getItem("lights-settab"); if (v === "devices") setTab = v; } catch { /* private window */ }
 // ---------- Get Started (Home): the order to set things up in, shown until a light is added and tested ----------
 const tested = () => Object.values(testsAll).some((t) => t && Object.keys(t).length);
-const exampleOk = () => S.settings?.setup?.example === true;
 function setupSteps() {
- const first = (S.devices ?? [])[0], house = houseOwn ? "done" : exampleOk() ? "example" : "";
+ const devs = S.devices ?? [], first = devs[0], house = houseOwn, linked = devs.find((d) => d.driver);
  return [
   ["Create Your Password", true, ""],
-  ["Set Your Town For Sunset", !!S.settings?.place, '<button class="btn" data-a="gotown">Set Town</button>'],
-  ["Add Your House Drawing", !!house, '<button class="btn' + (house ? "" : " pri") + '" data-a="houseup">' + (house ? "Upload A New One" : "Upload House") + '</button>' + (house ? "" : '<button class="lnk" data-a="houseok">Use The Example For Now</button>'), house === "example" ? "Using the example house for now." : ""],
-  ["Add Your First Light", !!first, first ? "" : '<button class="btn' + (house ? " pri" : "") + '" data-a="setupadd">Add A Light</button>'],
-  ["Test It", tested(), first && !tested() ? '<button class="btn pri" data-a="devtest" data-v="' + first.id + '">Start The Test Kit</button>' : "", first ? "" : "After a light is added."],
+  ["Set Your Town For Sunset", !!S.settings?.place, S.settings?.place ? "" : '<button class="btn" data-a="gotown">Set Town</button>'],
+  ["Upload Your House", house, house ? "" : '<button class="btn pri" data-a="houseup">Upload House</button>', house ? "" : "The house.json you made with your AI (Draw Your House in the instructions)."],
+  ["Add Your First Light", !!first, first ? "" : '<button class="btn' + (house ? " pri" : "") + '" data-a="setupadd"' + (house ? "" : " disabled") + '>Add A Light</button>', first ? "" : house ? "Name it, pick Strand or Single Bulb, and mark where it is on your house." : "After your house is uploaded."],
+  ["Connect It", !!linked, !linked && first ? '<button class="btn pri" data-a="devconn" data-v="' + first.id + '">Connect</button>' : "", linked ? "" : first ? "Pick its brand (or WLED) and how to reach it, so the app can control it." : "After a light is added."],
+  ["Test It", tested(), linked && !tested() ? '<button class="btn pri" data-a="devtest" data-v="' + linked.id + '">Start Test</button>' : "", linked ? "" : "After a light is connected."],
  ];
 }
 function setupBox() {
@@ -708,7 +719,7 @@ function setupBox() {
  if (h !== setupHtml) { setupHtml = h; box.innerHTML = h; } // Home is drawn again on every update: only replace it when it changed
 }
 let setupHtml = "";
-// ---------- Your House (Settings > Devices): upload a house drawing, download it, or go back to the example ----------
+// ---------- Your House (Settings > Devices): upload a house drawing, or download the one in use ----------
 function houseUpload() {
  const i = document.createElement("input"); i.type = "file"; i.accept = ".json,application/json";
  i.onchange = async () => {
@@ -717,12 +728,13 @@ function houseUpload() {
   const r = await act("/api/house", { text: await f.text() }); if (!r.ok) return;
   if (!r.result.saved) { houseProblems(r.result.problems, r.result.warnings); return; }
   await poll(); await loadHouse(); toast("House Drawing Saved");
+  if (needHouse) { needHouse = false; if (dlg.open) dlg.close(); A.devadd(); } // Add A Light asked for the house first: carry on with it
   if (r.result.warnings.length) houseProblems([], r.result.warnings);
   if (screen === "settings") settings(); paint();
  };
  i.click();
 }
-let houseText = "";
+let houseText = "", needHouse = false;
 function houseProblems(problems, warnings) {
  const list = (t, l) => l.length ? '<p class="hint" style="margin:0 0 6px"><b>' + t + '</b></p><ul class="steps">' + l.map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul>' : "";
  houseText = (problems.length ? "Problems (the app cannot use the file until these are fixed):\n" + problems.map((x) => "- " + x).join("\n") + "\n" : "") + (warnings.length ? "Warnings (it works, but check these):\n" + warnings.map((x) => "- " + x).join("\n") + "\n" : "");
@@ -732,20 +744,30 @@ function houseProblems(problems, warnings) {
   + '<textarea id="hptext" readonly rows="4" style="width:100%;margin-top:6px">' + esc(houseText) + '</textarea><div class="chips" style="margin-top:12px"><button class="btn pri" data-a="housecopy">Copy The List</button></div>');
 }
 const houseSection = () => {
- const own = houseOwn;
- return '<section class="pwset first"><div class="devh"><h2>Your House</h2></div><p class="hint" style="margin:0 0 14px">' + (own ? "Using your own house drawing. Where It Hangs lists the places in it." : "Using the example house. Upload your own so Where It Hangs matches your house: see Draw Your House in the app's instructions to make one with any AI chat.") + '</p><div class="chips"><button class="btn' + (own ? "" : " pri") + '" data-a="houseup">' + (own ? "Upload A New Drawing" : "Upload House Drawing") + '</button><button class="btn" data-a="housedown">Download Current Drawing</button>' + (own ? '<button class="btn" data-a="houseex">Use The Example House</button>' : "") + '</div></section>';
+ if (!houseOwn) return '<section class="pwset first"><div class="devh"><h2>Your House</h2></div><p class="hint" style="margin:0 0 14px">No house yet. Upload the house.json you made with your AI (see Draw Your House in the instructions). Lights are marked on it, so it comes first.</p><div class="chips"><button class="btn pri" data-a="houseup">Upload House</button></div></section>';
+ const sides = HOUSE.views.map((v) => v.name), up = houseAt ? when(houseAt) : "";
+ return '<section class="pwset first"><div class="devh"><h2>Your House</h2></div><div class="placebox housebox"><canvas id="hthumb" role="img" aria-label="Your house drawing"></canvas><div><b><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>House Drawing Uploaded</b>'
+  + (up ? '<p>Uploaded ' + (up.includes(",") ? up : "Today, " + up) + '</p>' : "") + (sides.length ? '<p>' + sides.length + (sides.length === 1 ? " Side: " : " Sides: ") + esc(sides.join(", ")) + '</p>' : "") + '</div></div>'
+  + '<p class="hint" style="margin:0 0 14px">Each light is marked on it. If you upload a very different one, check Where It Hangs for each light.</p><div class="chips"><button class="btn" data-a="houseup">Upload A New Drawing</button><button class="btn" data-a="housedown">Download Current Drawing</button></div></section>';
 };
+/** The small picture of the front of the house in Your House. */
+function houseThumb() {
+ const cv = $("#hthumb"); if (!cv || !VIEWS.length) return; const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1); if (!W) return;
+ cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.getContext("2d").drawImage(scene(W, H, dpr, VIEWS[0][0]), 0, 0);
+}
 // ---------- Settings > Devices: the viewer's own lights ----------
 const KIND = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name]));
+const typeOf = (d) => (d.type === "bulb" ? "bulb" : "strand");
 const mostOf = (kind) => Math.min(KINDS[kind]?.most ?? E.MAX_BULBS, E.MAX_BULBS);
-const runOf = (route) => HOUSE.runs.find((r) => JSON.stringify(r.path) === JSON.stringify(route));
+const devState = (d) => (!d.driver ? "Not Connected" : ST.lights[d.id]?.error ? "Not Responding" : "Connected");
 function devices() {
- const st = (l) => ST.lights[l]?.error ? "Not Responding" : "Connected";
- const where = (d) => !d.route.length ? "Not On The Drawing Yet" : runOf(d.route)?.name ?? "Custom Route";
- const list = (S.devices ?? []).map((d) => { const s = st(d.id); return '<div class="lrow dev"><div><b>' + esc(d.name) + '</b><p>' + KIND[d.driver] + ', ' + d.bulbs + ' Bulbs, ' + esc(where(d)) + '</p></div><span class="dst' + (s === "Connected" ? " ok" : " bad") + '">' + s + '</span><button class="btn" data-a="devtest" data-v="' + d.id + '">Test</button><button class="btn" data-a="devedit" data-v="' + d.id + '">Edit</button></div>'; }).join("");
- return houseSection() + '<section class="pwset"><div class="devh"><h2>Devices</h2><button class="btn pri" data-a="devadd">Add A Light</button></div>' + (list || '<p class="hint">No lights yet. Add your first one: a Pretend Light works right away, so you can try the whole app before your real lights are set up.</p>') + '</section>';
+ const list = (S.devices ?? []).map((d) => { const s = devState(d); return '<div class="lrow dev"><div><b>' + esc(d.name) + '</b><p>' + esc([TYPES[typeOf(d)].name, d.driver && KIND[d.driver], d.driver && typeOf(d) === "strand" && d.bulbs + " Bulbs", whereText(d.route)].filter(Boolean).join(", ")) + '</p></div><span class="dst' + (s === "Connected" ? " ok" : s === "Not Connected" ? "" : " bad") + '">' + s + '</span>'
+  + (d.driver ? '<button class="btn" data-a="devtest" data-v="' + d.id + '">Test</button>' : '<button class="btn pri" data-a="devconn" data-v="' + d.id + '">Connect</button>') + '<button class="btn" data-a="devedit" data-v="' + d.id + '">Edit</button></div>'; }).join("");
+ return houseSection() + '<section class="pwset"><div class="devh"><h2>Devices</h2><button class="btn' + (houseOwn ? " pri" : "") + '" data-a="devadd">Add A Light</button></div>' + (list ? '<p class="hint" style="margin:0 0 6px">Each light: add it, connect it, then test it.</p>' + list : '<p class="hint">No lights yet. Add your first one: name it and mark where it is on your house. You connect it to the app after that, whenever you are ready.</p>') + '</section>';
 }
-let dv = null, devFound = null; // the light being added or edited; what Find Govee Lights saw
+// dv: the light being added, edited or connected (dvMode "light" or "conn"); devFound: what Find Govee Lights saw; dvBack: the Edit window to go back to from Connect.
+let dv = null, dvMode = "light", dvBack = null, devFound = null;
+const dvDraw = () => (dvMode === "conn" ? connDlg() : devDlg());
 /** The Govee lights Find saw: tap one to use its Device ID. Lights already added are marked. */
 function devFoundList(d) {
  if (!devFound || devFound === "looking") return "";
@@ -753,33 +775,78 @@ function devFoundList(d) {
  if (!devFound.list.length) return '<p class="hint">No Govee light answered. Check that LAN Control is on in the Govee Home app and that the light is on the same network as this app, then try again.</p>';
  return '<p>Found ' + devFound.list.length + (devFound.list.length === 1 ? " light" : " lights") + '. Tap one to use it:</p><div class="chips">' + devFound.list.map((f) => { const had = S.devices.find((x) => x.device?.toUpperCase() === f.device && x.id !== d.id); return '<button class="chip" data-a="devpick" data-v="' + esc(f.device) + '"' + press(d.device?.toUpperCase() === f.device) + (had ? " disabled" : "") + '>' + esc((f.model || "Govee") + " At " + f.ip) + (had ? " (" + esc(had.name) + ")" : "") + '</button>'; }).join("") + '</div>';
 }
+/** Step 1 (Add A Light) or Edit: what the light is and where it is. Connecting it is its own step (connDlg). */
 function devDlg() {
- const d = dv, top = dlg.open ? dlg.scrollTop : 0, max = mostOf(d.driver), K = KINDS[d.driver];
- let b = (!d.id && !houseOwn ? '<div class="nolights" style="margin:0 0 18px"><div><b>You\'re Using The Example House</b><p>Upload yours first so Where It Hangs matches your house.</p></div><button class="btn" data-a="houseup">Upload House</button></div>' : "")
-  + '<label><span class="lab">Name</span><input type="text" data-dv="name" maxlength="60" value="' + esc(d.name) + '" placeholder="Example: Front Roofline"></label>'
-  + LAB("Kind Of Light", '<div class="chips">' + btns(KIND, d.driver, "devdrv") + '</div><p class="hint">' + esc(K.help) + '</p>');
- for (const f of K.fields) {
-  const saved = f.secret && d["has" + f.key[0].toUpperCase() + f.key.slice(1)];
-  if (f.choices) b += LAB(f.label, '<div class="chips">' + Object.entries(f.choices).map(([v, n]) => '<button class="chip" data-a="devfld" data-v="' + esc(f.key + "|" + v) + '"' + press(d[f.key] === v || (!d[f.key] && f.default === v)) + '>' + esc(n) + '</button>').join("") + '</div><p class="hint">' + esc(f.hint) + '</p>');
-  else b += '<label class="fld" style="display:block"><span class="lab">' + esc(f.label) + '</span><input type="text" data-dv="' + f.key + '" maxlength="' + f.max + '" autocomplete="off" spellcheck="false" value="' + esc(d[f.key] ?? "") + '" placeholder="' + esc(saved ? "Saved. Type a new one to change it." : f.placeholder) + '"></label><p class="hint">' + esc(f.hint) + '</p>';
+ dvMode = "light";
+ const d = dv, top = dlg.open ? dlg.scrollTop : 0, ty = typeOf(d);
+ let b = (d.id ? "" : '<p class="hint" style="margin:0 0 14px">Step 1 of 3: what it is and where it is. Then you connect it so the app can control it, and test it. You can connect it later, too.</p>')
+  + '<label><span class="lab">Name</span><input type="text" data-dv="name" maxlength="60" value="' + esc(d.name) + '" placeholder="' + (ty === "bulb" ? "Example: Porch Light" : "Example: Front Roofline") + '"></label>'
+  + LAB("Light Type", '<div class="chips">' + Object.entries(TYPES).map(([k, t]) => '<button class="chip" data-a="devtype" data-v="' + k + '"' + press(ty === k) + '>' + esc(t.name) + '</button>').join("") + '</div><p class="hint">' + esc(TYPES[ty].help) + (d.id && d.typeWas && d.typeWas !== ty ? " Mark where it is again below." : "") + '</p>');
+ if (d.id) {
+  if (ty === "strand" && d.driver) b += '<label class="fld" style="display:block"><span class="lab">Bulbs</span><input type="number" inputmode="numeric" data-dv="bulbs" min="1" max="' + mostOf(d.driver) + '" step="1" value="' + esc(d.bulbs) + '"></label><p class="hint">' + (KINDS[d.driver]?.paint === "one" ? "This light shows one color at a time, so the number only sets how many bulbs are drawn on your house." : "The test kit's Count The Bulbs sets this for you. Change it only if you know the exact number (1 to " + mostOf(d.driver) + ").") + '</p>';
+  b += LAB(ty === "bulb" ? "Where It Is" : "Where It Hangs", '<p class="hint" style="margin:0 0 10px">' + esc(whereText(d.route)) + '</p><button class="btn" data-a="devtrace">' + (d.route.length ? "Change" : "Mark It On Your House") + '</button>');
+  b += LAB("Connection", d.driver ? '<p class="hint" style="margin:0 0 10px">Connected with ' + esc(KIND[d.driver]) + '.</p><button class="btn" data-a="devconnx">Change Connection</button>' : '<p class="hint" style="margin:0 0 10px">Not connected yet, so the app does not control it.</p><button class="btn pri" data-a="devconnx">Connect</button>');
+  if (d.driver) b += '<button class="btn" style="width:100%;margin-top:22px" data-a="devtest" data-v="' + d.id + '">Test This Light</button>';
+  b += '<button class="btn bad" style="width:100%;margin-top:22px" data-a="devdel">Remove Light</button>';
  }
- if (K.find) b += '<div class="tkstep"><button class="btn" data-a="devfind"' + (devFound === "looking" ? " disabled" : "") + '>' + (devFound === "looking" ? "Looking, About 5 Seconds..." : "Find Govee Lights On My Network") + '</button>' + devFoundList(d) + '</div>';
- // Bulbs: nobody knows the count before the test kit counts it, so a new light starts at 50 and the kit sets the real number.
- if (d.id) b += '<label class="fld" style="display:block"><span class="lab">Bulbs</span><input type="number" inputmode="numeric" data-dv="bulbs" min="1" max="' + max + '" step="1" value="' + esc(d.bulbs) + '"></label><p class="hint">' + (K.paint === "one" ? "This light shows one color at a time, so the number only sets how many bulbs are drawn on your house." : "The test kit's Count The Bulbs sets this for you. Change it only if you know the exact number (1 to " + max + ").") + '</p>';
- else b += '<p class="hint" style="margin-top:14px">' + (K.paint === "one" ? "This light shows one color at a time." : "You do not need to know how many bulbs it has: right after you add it, the test kit counts them with you.") + '</p>';
- const custom = d.route.length && !runOf(d.route);
- b += LAB("Where It Hangs", '<div class="chips">' + HOUSE.runs.map((r) => '<button class="chip" data-a="devrun" data-v="' + esc(r.id) + '"' + press(runOf(d.route) === r) + '>' + esc(r.name) + '</button>').join("") + (custom ? '<button class="chip" aria-pressed="true" disabled>Custom Route</button>' : "") + '<button class="chip" data-a="devrun" data-v=""' + press(!d.route.length) + '>Not On The Drawing Yet</button></div><p class="hint">Places on your house drawing. The strand\'s first bulb is where the line starts.</p>');
- if (d.id) b += '<button class="btn" style="width:100%;margin-top:22px" data-a="devtest" data-v="' + d.id + '">Test This Light</button>';
- if (d.id) b += '<button class="btn bad" style="width:100%;margin-top:22px" data-a="devdel">Remove Light</button>';
- dialog(d.id ? "Edit " + (d.name || "Light") : "Add A Light", b, "Save", devSave);
+ dialog(d.id ? "Edit " + (d.name || "Light") : "Add A Light", b, d.id ? "Save" : ty === "bulb" ? "Next: Where It Is" : "Next: Where It Hangs", devSave);
  dlg.scrollTop = top;
 }
+const devBody = (d) => ({ name: d.name, type: typeOf(d), driver: d.driver || null, bulbs: Number(d.bulbs) || 50, route: d.route, ...(d.driver ? Object.fromEntries(KINDS[d.driver].fields.map((f) => [f.key, d[f.key] ?? ""])) : {}) });
 async function devSave() {
- const d = dv, device = { name: d.name, driver: d.driver, bulbs: Number(d.bulbs), route: d.route, ...Object.fromEntries(KINDS[d.driver].fields.map((f) => [f.key, d[f.key] ?? ""])) };
- const r = await inDlg("/api/device", { device, ...(d.id && { id: d.id }) }); if (!r) return false;
- toast((d.id ? "Saved " : "Added ") + d.name.trim()); if (screen === "settings") settings();
- // A new light goes straight to the test kit, which counts its bulbs and finds where it starts.
- if (!d.id && r.result?.id) { await poll(); tkId = r.result.id; tkText = ""; tkOpen = "basics"; tkDlg(); return false; }
+ const d = dv, name = (d.name ?? "").trim();
+ if (!d.id) {
+  // A new light: the name and type now, then where it is on the house. It is saved (not connected) at the end of that.
+  const err = !name ? "Give the light a name." : S.devices.some((x) => x.name.toLowerCase() === name.toLowerCase()) ? "That name is already used. Type a different name." : "";
+  if (err) { $("#derr").textContent = err; return false; }
+  openTrace({ name, type: typeOf(d), route: [], fresh: true, back: () => devDlg(), done: async (route) => {
+   const r = await inDlg("/api/device", { device: { ...devBody(d), name, route } }); if (!r) return;
+   await poll(); if (screen === "settings") settings(); addedDlg(r.result.id);
+  } });
+  return false;
+ }
+ const r = await inDlg("/api/device", { device: devBody(d), id: d.id }); if (!r) return false;
+ toast("Saved " + name); if (screen === "settings") settings();
+}
+/** After step 1: the light is on the house, not connected yet. */
+function addedDlg(id) {
+ const d = S.devices.find((x) => x.id === id); if (!d) { dlg.close(); return; }
+ dialog(d.name + " Is Added", '<p class="hint" style="margin:0 0 6px">Step 2 of 3: Connect</p><p>It is on your house drawing, marked Not Connected. Next, connect it so the app can control it: pick its brand (or WLED) and how to reach it on your network.</p><p class="hint">Not ready? Connect it any time from Settings > Devices.</p>'
+  + '<div class="dact"><button class="btn" data-a="dclose">Later</button><button class="btn pri" data-a="devconn" data-v="' + id + '">Connect It Now</button></div>', "", null);
+}
+/** Step 2: Connect. How the app reaches the light: a brand, a generic controller (WLED), or a pretend light for trying the app. */
+function connDlg() {
+ dvMode = "conn";
+ const d = dv, top = dlg.open ? dlg.scrollTop : 0, K = KINDS[d.driver], ty = typeOf(d);
+ let b = (d.fresh ? '<p class="hint" style="margin:0 0 14px">Step 2 of 3: how the app reaches ' + esc(d.name) + ' on your network. Then you test it.</p>' : "")
+  + Object.entries(GROUPS).map(([g, gn]) => { const ks = Object.entries(KINDS).filter(([, k]) => k.group === g); return ks.length ? '<p class="lab" style="margin-top:14px">' + gn + '</p><div class="chips">' + ks.map(([k, x]) => '<button class="chip" data-a="devdrv" data-v="' + k + '"' + press(d.driver === k) + '>' + esc(x.name) + '</button>').join("") + '</div>' : ""; }).join("");
+ if (K) {
+  b += '<p class="hint" style="margin-top:12px">' + esc(K.help) + '</p>';
+  for (const f of K.fields) {
+   const saved = f.secret && d["has" + f.key[0].toUpperCase() + f.key.slice(1)];
+   if (f.choices) b += LAB(f.label, '<div class="chips">' + Object.entries(f.choices).map(([v, n]) => '<button class="chip" data-a="devfld" data-v="' + esc(f.key + "|" + v) + '"' + press(d[f.key] === v || (!d[f.key] && f.default === v)) + '>' + esc(n) + '</button>').join("") + '</div><p class="hint">' + esc(f.hint) + '</p>');
+   else b += '<label class="fld" style="display:block"><span class="lab">' + esc(f.label) + '</span><input type="text" data-dv="' + f.key + '" maxlength="' + f.max + '" autocomplete="off" spellcheck="false" value="' + esc(d[f.key] ?? "") + '" placeholder="' + esc(saved ? "Saved. Type a new one to change it." : f.placeholder) + '"></label><p class="hint">' + esc(f.hint) + '</p>';
+  }
+  if (K.find) b += '<div class="tkstep"><button class="btn" data-a="devfind"' + (devFound === "looking" ? " disabled" : "") + '>' + (devFound === "looking" ? "Looking, About 5 Seconds..." : "Find Govee Lights On My Network") + '</button>' + devFoundList(d) + '</div>';
+  if (ty === "strand" && !d.was) b += '<p class="hint" style="margin-top:14px">' + (K.paint === "one" ? "This light shows one color at a time." : "You do not need to know how many bulbs it has: the test kit counts them with you.") + '</p>';
+ }
+ dialog("Connect " + (d.name || "Light"), b + (dvBack ? '<div class="dact"><button class="btn" data-a="connback">Back</button><button class="btn pri" data-a="dok">Connect</button></div>' : ""), dvBack ? "" : "Connect", connSave);
+ dlg.scrollTop = top;
+}
+async function connSave() {
+ const d = dv; if (!d.driver) { $("#derr").textContent = "Pick how the app connects to it."; return false; }
+ if (typeOf(d) === "strand" && +d.bulbs > mostOf(d.driver)) d.bulbs = mostOf(d.driver);
+ const first = !d.was, r = await inDlg("/api/device", { device: devBody(d), id: d.id }); if (!r) return false;
+ await poll(); if (screen === "settings") settings();
+ toast("Connected " + d.name.trim());
+ if (first) { testNextDlg(d.id); return false; }
+ if (dvBack) { const id = d.id; dvBack = null; A.devedit(id); return false; }
+}
+/** After step 2: test it now, or later. */
+function testNextDlg(id) {
+ const d = S.devices.find((x) => x.id === id); if (!d) { dlg.close(); return; }
+ dialog(d.name + " Is Connected", '<p class="hint" style="margin:0 0 6px">Step 3 of 3: Test</p><p>The test kit shows simple patterns on the light while you watch it, ' + (typeOf(d) === "bulb" ? "to check that it turns on, dims and changes color." : "to check that it works, count its bulbs and find where bulb 1 is.") + '</p>'
+  + '<div class="dact"><button class="btn" data-a="dclose">Later</button><button class="btn pri" data-a="devtest" data-v="' + id + '">Test It Now</button></div>', "", null);
 }
 document.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.id === "pcity") { ev.preventDefault(); A.locfind(); } });
 document.addEventListener("input", (ev) => { const k = ev.target.dataset.dv; if (k && dv) dv[k] = ev.target.value; });
@@ -806,7 +873,7 @@ function settings() {
  $("#settings").innerHTML = '<div class="setp"><div class="head"><h1>Settings</h1></div><div class="chips settabs">' + tab("general", "General") + tab("devices", "Devices") + '</div>'
  + (setTab === "general" ? general : devices()) + '</div>';
  document.querySelectorAll("[data-fold]").forEach((d) => d.addEventListener("toggle", () => d.open ? openParts.add(d.dataset.fold) : openParts.delete(d.dataset.fold)));
- if (setTab === "general") outList();
+ if (setTab === "general") outList(); else houseThumb();
 }
 async function outList() {
  const r = await ask("/api/outages"), box = $("#outs"); if (!r.ok || !box) return;
@@ -837,21 +904,26 @@ Object.assign(A, {
  pwchange: () => dialog("Change Password", pwf("c0", "Current Password", "current-password") + pwf("c1", "New Password", "new-password") + pwf("c2", "Type It Again", "new-password"), "Save", async () => { const m = !$("#c0").value ? "Enter the current password." : pwErr($("#c1").value, $("#c2").value); if (m) { $("#derr").textContent = m; return false; } if (!await inDlg("/api/password", { current: $("#c0").value, next: $("#c1").value })) return false; toast("Password Changed"); }),
  acolor: (v) => { setColor(v); markColor(); return saveColor(v); },
  unplug: async (v, b) => { const r = await act("/api/pretend", { id: v, fail: b.getAttribute("aria-pressed") !== "true" }); if (r.ok) outList(); },
- devfind: async () => { devFound = "looking"; devDlg(); const r = await act("/api/devices/find"); devFound = r.ok ? r.result : null; if (dv) devDlg(); },
- devpick: (v) => { dv.device = v; devDlg(); },
+ devfind: async () => { devFound = "looking"; dvDraw(); const r = await act("/api/devices/find"); devFound = r.ok ? r.result : null; if (dv && dlg.open) dvDraw(); },
+ devpick: (v) => { dv.device = v; dvDraw(); },
  houseup: () => houseUpload(),
  housedown: async () => { const r = await fetch("/house.json"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([await r.text()], { type: "application/json" })); a.download = "house.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
- houseex: () => dialog("Use The Example House?", '<p class="hint" style="margin:0">Your drawing is kept in the app\'s backups. Lights placed on it keep their place, but it may not match the example house: check Where It Hangs for each light.</p>', "Use The Example House", async () => { const r = await act("/api/house/example"); if (r.ok) { dlg.close(); await poll(); await loadHouse(); toast("Using The Example House"); settings(); } }),
  housecopy: () => { const x = $("#hptext"); x.focus(); x.select(); let ok = false; try { ok = document.execCommand("copy"); } catch { /* old browsers */ } if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(houseText).then(() => toast("Copied"), () => {}); else toast(ok ? "Copied" : "Select the text and copy it"); },
- houseok: async () => { const r = await act("/api/settings", { setup: { example: true } }); if (r.ok) toast("Using The Example House For Now"); },
  setuphide: async () => { const r = await act("/api/settings", { setup: { hidden: true } }); if (r.ok) toast("Hidden. Settings > Devices has everything in it."); },
  setupadd: () => { A.godev(); A.devadd(); },
+ devconn: (v) => { const d = S.devices.find((x) => x.id === v); if (!d) return; devFound = null; dvBack = null; dv = { device: "", host: "", key: "", version: "3.3", ...structuredClone(d), was: d.driver || null, fresh: !d.driver }; connDlg(); },
+ devconnx: () => { devFound = null; dvBack = dv; dv = { device: "", host: "", key: "", version: "3.3", ...structuredClone(dv), was: S.devices.find((x) => x.id === dv.id)?.driver || null }; dv.fresh = !dv.was; connDlg(); },
+ connback: () => { dv = dvBack; dvBack = null; devFound = null; devDlg(); },
+ devtype: (v) => { if (typeOf(dv) === v) return; dv.typeWas ??= typeOf(dv); dv.type = v; if (dv.id) dv.route = v === dv.typeWas ? S.devices.find((x) => x.id === dv.id)?.route ?? [] : []; devDlg(); },
  gotown: () => { setTab = "general"; try { localStorage.setItem("lights-settab", "general"); } catch { /* private window */ } openParts.add("place"); leaveTo("settings"); },
- devadd: () => { devFound = null; dv = { name: "", driver: "pretend", bulbs: 50, device: "", host: "", key: "", version: "3.3", route: HOUSE.runs[0]?.path ?? [] }; devDlg(); },
- devedit: (v) => { devFound = null; const d = S.devices.find((x) => x.id === v); if (!d) return; dv = { device: "", host: "", key: "", version: "3.3", ...structuredClone(d) }; devDlg(); },
- devdrv: (v) => { dv.driver = v; if (+dv.bulbs > mostOf(v)) dv.bulbs = mostOf(v); devDlg(); },
- devfld: (v) => { const i = v.indexOf("|"); dv[v.slice(0, i)] = v.slice(i + 1); devDlg(); },
- devrun: (v) => { dv.route = v ? structuredClone(HOUSE.runs.find((r) => r.id === v)?.path ?? []) : []; devDlg(); },
+ devadd: () => {
+  if (!houseOwn) { needHouse = true; dialog("Upload Your House First", '<p class="hint" style="margin:0 0 14px">Each light is traced on your house drawing, so the app needs your house.json first. Make it with your AI: see Draw Your House in the instructions.</p><div class="chips"><button class="btn pri" data-a="houseup">Upload House</button></div>'); return; }
+  devFound = null; dvBack = null; dv = { name: "", type: "strand", driver: null, bulbs: 50, route: [] }; devDlg();
+ },
+ devedit: (v) => { devFound = null; dvBack = null; const d = S.devices.find((x) => x.id === v); if (!d) return; dv = { device: "", host: "", key: "", version: "3.3", ...structuredClone(d) }; devDlg(); },
+ devdrv: (v) => { dv.driver = v; devFound = null; dvDraw(); },
+ devfld: (v) => { const i = v.indexOf("|"); dv[v.slice(0, i)] = v.slice(i + 1); dvDraw(); },
+ devtrace: () => openTrace({ name: dv.name.trim() || "The Light", type: typeOf(dv), route: dv.route, skip: dv.id, done: (route) => { dv.route = route; devDlg(); }, back: () => devDlg() }),
  devdel: () => { const d = dv; dialog("Remove " + d.name + "?", "<p>It is turned off and taken out of every theme and schedule. Your themes and schedules stay.</p>", "Remove", async () => { if (!await inDlg("/api/device/delete", { id: d.id })) return false; toast("Removed " + d.name); if (screen === "settings") settings(); }, true); },
  godev: () => { setTab = "devices"; try { localStorage.setItem("lights-settab", "devices"); } catch { /* private window */ } if (screen === "settings") settings(); else leaveTo("settings"); },
  locfind: async () => { const text = $("#pcity").value.trim(); if (!text) { toast("Type Your City And State"); return; } placeHits = "looking"; placeText = text; settings(); const r = await act("/api/place/find", { text }); placeHits = r.ok ? r.result.list : null; if (screen === "settings") settings(); },
@@ -862,6 +934,104 @@ Object.assign(A, {
  locclear: async () => { const r = await act("/api/settings", { place: null }); if (r.ok) { placeHits = placeText = null; placeEdit = false; toast("Location Cleared"); settings(); } },
  settab: (v) => { setTab = v; try { localStorage.setItem("lights-settab", v); } catch { /* private window */ } settings(); },
  backup: () => { const a = document.createElement("a"); a.href = "/api/backup"; a.download = ""; a.click(); },
+});
+// ---------- Where It Hangs: mark a light on the house drawing ----------
+// First: which side of the house it starts on (a single bulb: which side it is on). Then tap along where it hangs, one side at a time.
+// A "leg" is the taps on one side. Go To Next Side starts a new leg on any side: around a corner, or hidden through an attic or a wall.
+// The app never guesses which side, or where it comes out. A single bulb is one tap (tap again or drag to move it).
+// Saved as the light's route: [side, x1, y1, x2, y2] for each two taps in a row, in the order the strand runs from bulb 1 (a bulb: one spot).
+let trc = null; // { name, type, legs: [{ view, pts: [[x, y]] }] (none yet: the side question), look: the side shown, picking, skip: the light's id, fresh, done(route), back() }
+const r1 = (v) => Math.round(v * 10) / 10, TRC = ["#5fa8ff", "#ff7ab8", "#4fd67a", "#b48cff", "#ffd45e", "#45d6c8"];
+const { legsOf, routeOf } = E;
+const sideName = (id) => HOUSE.views.find((x) => x.id === id)?.name ?? id;
+const sidesOf = (route) => legsOf(route).map((L) => sideName(L.view)).filter((n, i, a) => n !== a[i - 1]);
+const whereText = (route) => (route.length ? sidesOf(route).join(" → ") : "Not On The House Yet");
+const trLeg = () => trc.legs[trc.legs.length - 1];
+function openTrace(o) {
+ trc = { name: o.name, type: o.type === "bulb" ? "bulb" : "strand", legs: legsOf(o.route ?? []), skip: o.skip ?? null, fresh: !!o.fresh, done: o.done, back: o.back ?? null, picking: false };
+ if (trc.type === "bulb") trc.legs = trc.legs.slice(0, 1).map((L) => ({ view: L.view, pts: L.pts.slice(0, 1) }));
+ trc.look = trc.legs.length ? trLeg().view : null; traceDlg();
+}
+function traceDlg() {
+ const t = trc, bulb = t.type === "bulb", top = dlg.open ? dlg.scrollTop : 0, step = t.fresh ? '<p class="hint" style="margin:0 0 6px">Add A Light · Step 1 of 3 · ' + (bulb ? "Where It Is" : "Where It Hangs") + '</p>' : "";
+ const foot = (save) => '<div class="dact"><button class="btn" data-a="trcancel">' + (t.back ? "Back" : "Cancel") + '</button>' + (save ? '<button class="btn pri" data-a="trsave">' + (t.fresh ? "Add Light" : "Done") + "</button>" : "") + "</div>";
+ if (!t.legs.length) {
+  // The side question: a small drawing of each side to pick from.
+  const b = step + '<p class="trmsg"><b>' + (bulb ? "Which side of the house is " + esc(t.name) + " on?" : "Which side of the house does " + esc(t.name) + " start on?") + '</b>' + (bulb ? "" : " Pick the side where bulb 1 is, usually the end with the plug.") + '</p>'
+   + '<div class="trsides">' + VIEWS.map(([id, n]) => '<button class="trpick" data-a="trstart" data-v="' + esc(id) + '"><canvas data-side="' + esc(id) + '" aria-hidden="true"></canvas><span>' + esc(n) + '</span></button>').join("") + '</div>' + foot(false);
+  dialog(t.fresh ? (bulb ? "Where Is It?" : "Where Does It Hang?") : (bulb ? "Where " : "Where ") + t.name + (bulb ? " Is" : " Hangs"), b, "", null);
+  dlg.classList.add("trdlg"); dlg.scrollTop = top;
+  dlg.querySelectorAll("canvas[data-side]").forEach((cv) => { const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1); if (!W) return; cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); cv.getContext("2d").drawImage(scene(W, H, dpr, cv.dataset.side, t.skip), 0, 0); });
+  return;
+ }
+ const L = trLeg(), taps = t.legs.reduce((n, x) => n + x.pts.length, 0); t.look = L.view;
+ const msg = bulb ? (L.pts.length ? "Tap again or drag the dot to move it." : "Tap where " + esc(t.name) + " is.")
+  : !L.pts.length && t.legs.length === 1 ? "Tap where " + esc(t.name) + " starts: bulb 1."
+  : !L.pts.length ? "Tap where it shows up on the " + esc(sideName(L.view)) + "."
+  : "Tap along where it hangs, as many spots as you need. Drag a dot to move it. Taps snap to the roof edges and corners." + (VIEWS.length > 1 ? " When it goes around a corner (or through the attic), tap Go To Next Side." : "");
+ const route = t.legs.map((x) => esc(sideName(x.view)) + " · " + x.pts.length + (x.pts.length === 1 ? " tap" : " taps")).join(" → ");
+ const next = VIEWS.filter(([id]) => id !== L.view);
+ const tools = bulb
+  ? '<div class="chips">' + (VIEWS.length > 1 ? '<button class="btn" data-a="trclear">Pick A Different Side</button>' : "") + "</div>"
+  : t.picking
+  ? '<div class="tkstep"><p><b>Where does it go from here?</b> Around a corner, or hidden through an attic or a wall: pick the side where you see it next.</p><div class="chips">' + next.map(([id, n]) => '<button class="btn" data-a="trside" data-v="' + esc(id) + '">' + esc(n) + "</button>").join("") + '</div><button class="lnk" data-a="trpickx">Cancel, Keep Tapping Here</button></div>'
+  : '<div class="chips"><button class="btn" data-a="trundo">' + (taps || t.legs.length > 1 ? "Undo Last Tap" : "Pick A Different Side") + '</button><button class="btn" data-a="trclear"' + (taps ? "" : " disabled") + '>Start Over</button>' + (next.length ? '<button class="btn" data-a="trnext"' + (L.pts.length ? "" : " disabled") + ">Go To Next Side</button>" : "") + "</div>";
+ const b = step + '<p class="trside-now">' + (bulb ? "On The " : "Now On The ") + '<b>' + esc(sideName(L.view)) + '</b></p><p class="trmsg">' + msg + "</p>"
+  + '<div class="trbox"><canvas id="trcv" role="img" aria-label="Your house drawing. Tap where the light is."></canvas></div>'
+  + (bulb ? "" : '<p class="hint trroute">' + route + "</p>") + tools + foot(true);
+ dialog(t.fresh ? (bulb ? "Where Is It?" : "Where Does It Hang?") : "Where " + t.name + (bulb ? " Is" : " Hangs"), b, "", null);
+ dlg.classList.add("trdlg"); dlg.scrollTop = top;
+ const cv = $("#trcv"); let ptr = null;
+ cv.onpointerdown = (e) => {
+  if (trc.picking) return;
+  const p = trAt(e), hit = trLeg().pts.findIndex(([a, c]) => Math.hypot(a - p.x, c - p.y) < 18 * p.k);
+  ptr = { hit, x: e.clientX, y: e.clientY, moved: false }; cv.setPointerCapture(e.pointerId); e.preventDefault();
+ };
+ cv.onpointermove = (e) => { if (!ptr || ptr.hit < 0) return; if (!ptr.moved && Math.hypot(e.clientX - ptr.x, e.clientY - ptr.y) < 5) return; ptr.moved = true; trLeg().pts[ptr.hit] = trSnap(trAt(e)); trPaint(); };
+ cv.onpointerup = (e) => { if (!ptr) return; const p = ptr; ptr = null; if (p.hit < 0 && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 10) { const q = trSnap(trAt(e)); if (bulb) trLeg().pts = [q]; else trLeg().pts.push(q); } traceDlg(); };
+ cv.onpointercancel = () => { ptr = null; };
+ trPaint();
+}
+/** Where a tap lands on the drawing (the same placing as the Home page's house). k: one screen pixel in drawing units. */
+function trAt(e) { const r = $("#trcv").getBoundingClientRect(), v = place(r.width, r.height); return { x: (e.clientX - r.left - v.ox) / v.s, y: (e.clientY - r.top - v.oy) / v.s, k: 1 / v.s }; }
+/** A tap near a corner of the drawing (or a point of another light) lands exactly on it; near a roof or wall edge, exactly on the edge.
+ *  So lines follow the roof without having to tap perfectly. */
+function trSnap(p) {
+ const shapes = HOUSE.views.find((q) => q.id === trc.look)?.shapes ?? [], c = []; for (const [, sh] of shapes) c.push(...pts(sh));
+ for (const d of S.devices ?? []) if (d.id !== trc.skip) for (const [a, x1, y1, x2, y2] of d.route) if (a === trc.look) c.push([x1, y1], [x2, y2]);
+ let best = null, bd = 14 * p.k; for (const q of c) { const dd = Math.hypot(q[0] - p.x, q[1] - p.y); if (dd < bd) { bd = dd; best = q; } }
+ if (!best) { bd = 10 * p.k; for (const [kind, sh] of shapes) { if (!"rwblt".includes(kind)) continue; const q = pts(sh); q.forEach((a, i) => { const b = q[(i + 1) % q.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy; if (!L2) return; const t = Math.max(0, Math.min(1, ((p.x - a[0]) * dx + (p.y - a[1]) * dy) / L2)), e = [a[0] + t * dx, a[1] + t * dy], dd = Math.hypot(e[0] - p.x, e[1] - p.y); if (dd < bd) { bd = dd; best = e; } }); } }
+ const [x, y] = best ?? [p.x, p.y]; return [r1(Math.min(950, Math.max(-50, x))), r1(Math.min(440, Math.max(0, y)))];
+}
+function trPaint() {
+ const cv = $("#trcv"); if (!cv || !trc) return; const W = cv.clientWidth, H = cv.clientHeight, dpr = Math.min(2, devicePixelRatio || 1); if (!W) return;
+ cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); const x = cv.getContext("2d"), v = place(W, H), k = 1 / v.s;
+ x.drawImage(scene(W, H, dpr, trc.look, trc.skip), 0, 0);
+ x.setTransform(dpr * v.s, 0, 0, dpr * v.s, v.ox * dpr, v.oy * dpr); x.lineCap = x.lineJoin = "round";
+ (S.devices ?? []).forEach((d, i) => { if (d.id === trc.skip) return; x.globalAlpha = .5; if (d.type === "bulb") { for (const [a, x1, y1] of d.route) if (a === trc.look) { x.fillStyle = TRC[i % TRC.length]; x.beginPath(); x.arc(x1, y1, 8 * k, 0, 7); x.fill(); } return; } x.strokeStyle = TRC[i % TRC.length]; x.lineWidth = 4 * k; x.beginPath(); for (const [a, x1, y1, x2, y2] of d.route) if (a === trc.look) { x.moveTo(x1, y1); x.lineTo(x2, y2); } x.stroke(); });
+ x.globalAlpha = 1;
+ const me = "#ffb02e", tag = (t, a, c, col) => { x.font = "600 " + 13 * k + "px system-ui, sans-serif"; x.textAlign = "center"; x.lineWidth = 4 * k; x.strokeStyle = "#08111c"; x.strokeText(t, a, c - 16 * k); x.fillStyle = col; x.fillText(t, a, c - 16 * k); };
+ trc.legs.forEach((L, li) => {
+  if (L.view !== trc.look) return; const last = li === trc.legs.length - 1;
+  x.strokeStyle = me; x.lineWidth = 5 * k; x.beginPath(); L.pts.forEach(([a, c], i) => (i ? x.lineTo(a, c) : x.moveTo(a, c))); x.stroke();
+  L.pts.forEach(([a, c], i) => {
+   if (trc.type === "bulb") { x.beginPath(); x.arc(a, c, 11 * k, 0, 7); x.fillStyle = "#ffd27a"; x.fill(); x.lineWidth = 3.5 * k; x.strokeStyle = "#ffffff"; x.stroke(); tag(trc.name, a, c, "#ffd27a"); return; }
+   const first = li === 0 && i === 0, end = last && i === L.pts.length - 1 && !first;
+   x.beginPath(); x.arc(a, c, (first || end ? 9 : 7) * k, 0, 7); x.fillStyle = end ? me : "#11151c"; x.fill(); x.lineWidth = 3.5 * k; x.strokeStyle = first ? "#22c55e" : end ? "#ffffff" : me; x.stroke();
+   if (first) tag("Start", a, c, "#86efac"); else if (i === 0) tag("From " + sideName(trc.legs[li - 1].view), a, c, "#fcd34d");
+  });
+ });
+}
+addEventListener("resize", () => { if (dlg.open && dlg.classList.contains("trdlg")) trPaint(); });
+Object.assign(A, {
+ trstart: (v) => { trc.legs = [{ view: v, pts: [] }]; trc.look = v; trc.picking = false; traceDlg(); },
+ trundo: () => { const L = trLeg(); if (L.pts.length) L.pts.pop(); else trc.legs.pop(); trc.look = trc.legs.length ? trLeg().view : null; trc.picking = false; traceDlg(); },
+ trclear: () => { trc.legs = []; trc.look = null; trc.picking = false; traceDlg(); },
+ trnext: () => { trc.picking = true; traceDlg(); },
+ trpickx: () => { trc.picking = false; traceDlg(); },
+ trside: (v) => { trc.legs.push({ view: v, pts: [] }); trc.look = v; trc.picking = false; traceDlg(); },
+ trcancel: () => { const t = trc; trc = null; if (t?.back) t.back(); else dlg.close(); },
+ trsave: async (v, b) => { const route = routeOf(trc.legs); if (!route.length) { $("#derr").textContent = trc.type === "bulb" ? "Tap where the bulb is first." : "Tap where the light hangs first."; return; } b.disabled = true; try { await trc.done(route); } finally { b.disabled = false; } },
 });
 // ---------- Add A Light test kit (Settings > Devices > Test) ----------
 // The app shows a pattern on one light; the person watches it and answers. Answers are saved and can be copied for any AI.
@@ -881,10 +1051,11 @@ const TKT = [
   { p: "first", b: "Light The First 5", k: "start", q: "Where are the green bulbs?", a: "text" }, { p: "last", b: "Light The Last Bulb", k: "last", q: "Is the white bulb at the far end of the strand?" }] },
  { id: "motion", name: "Moving Lights", what: "Runs a fast chase for up to 10 minutes. Watch it for a minute or two.", steps: [{ p: "motion", b: "Start Chase", k: "looks", q: "How does it look?", a: { smooth: "Smooth", flicker: "Some Flicker", jumpy: "Jumpy Or Late" } }] },
  { id: "long", name: "Long Run", what: "Leaves a slow chase on for an hour. Check on it now and then.", steps: [{ p: "long", b: "Start The One Hour Run", k: "stayed", q: "Did it keep going the whole time, with no dropouts?" }] },
- { id: "place", name: "Place It On The House", what: "Pick where it hangs on the drawing, then check that bulb 1 is where the drawing starts.", place: true },
+ { id: "place", name: "Place It On The House", what: "Trace where it hangs on your house drawing, then check that bulb 1 is where the drawing starts.", place: true },
  { id: "pair", name: "Two Strands Together", what: "For two strands that start in the same place or meet each other: lights the first 5 bulbs of both, then the last 5 of both.", pair: true },
 ];
-const tkList = () => TKT.filter((t) => !t.pair || S.devices.length > 1);
+/** The tests for this light. A single bulb: Basics, Long Run and where it is. Two Strands Together: only with another connected strand. */
+const tkList = () => { const bulb = tkDev()?.type === "bulb"; return TKT.filter((t) => (bulb ? ["basics", "long", "place"].includes(t.id) : !t.pair || S.devices.filter((x) => x.type !== "bulb" && x.driver).length > 1)); };
 let tkWith = null;
 const tkDev = () => S.devices.find((d) => d.id === tkId);
 const tkAns = (t, k) => TR[tkId]?.[t]?.[k];
@@ -913,10 +1084,12 @@ function tkBody(t) {
    + '<div class="tkstep"><button class="btn" data-a="tkshow" data-v="pair-first" data-o=\'' + o + '\'>Light Both Starts</button><p>Are both starts where you expected? For two strands from the front door, both should be by the door.</p>' + yn("starts") + "</div>"
    + '<div class="tkstep"><button class="btn" data-a="tkshow" data-v="pair-last" data-o=\'' + o + '\'>Light Both Ends</button><p>Do the two ends meet where you expected?</p>' + yn("ends") + "</div>";
  }
+ if (t.place && d.type === "bulb") return '<div class="tkstep"><p>' + (d.route.length ? "On the drawing it is on the " + esc(whereText(d.route)) + "." : "Not on your house drawing yet.") + '</p><button class="btn" data-a="tktrace">' + (d.route.length ? "Change Where It Is" : "Mark It On Your House") + "</button></div>"
+   + (d.route.length ? '<div class="tkstep"><p>Is the bulb where the drawing shows it?</p><div class="chips">' + btns(YN, tkAns("place", "start"), "tkans", "chip").replaceAll('data-v="', 'data-v="place|start|') + "</div></div>" : "");
  if (t.place) {
-  const cur = runOf(d.route), start = d.route.length ? sideOf(d.route[0]) : "";
-  return '<div class="tkstep"><p>Where does it hang?</p><div class="chips">' + HOUSE.runs.map((r) => '<button class="chip" data-a="tkrun" data-v="' + esc(r.id) + '"' + press(cur === r) + ">" + esc(r.name) + "</button>").join("") + (d.route.length && !cur ? '<button class="chip" aria-pressed="true" disabled>Custom Route</button>' : "") + "</div></div>"
-   + (d.route.length ? '<div class="tkstep"><p>On the drawing, bulb 1 starts at ' + esc(start) + '.</p><div class="chips"><button class="btn" data-a="tkshow" data-v="first">Light The First 5</button><button class="btn" data-a="tkflip">Flip Direction</button></div><p>Are the green bulbs at ' + esc(start) + "?</p>" + '<div class="chips">' + btns(YN, tkAns("place", "start"), "tkans", "chip").replaceAll('data-v="', 'data-v="place|start|') + "</div></div>" : '<p class="hint">Pick a place above. If none fits, your AI can add one to the house file.</p>');
+  const start = d.route.length ? sideOf(d.route[0]) : "";
+  return '<div class="tkstep"><p>' + (d.route.length ? "Hangs on: " + esc(whereText(d.route)) + "." : "Not on your house drawing yet.") + '</p><button class="btn" data-a="tktrace">' + (d.route.length ? "Change Where It Hangs" : "Trace Where It Hangs") + "</button></div>"
+   + (d.route.length ? '<div class="tkstep"><p>On the drawing, bulb 1 starts at ' + esc(start) + '.</p><div class="chips"><button class="btn" data-a="tkshow" data-v="first">Light The First 5</button><button class="btn" data-a="tkflip">Flip Direction</button></div><p>Are the green bulbs at ' + esc(start) + "?</p>" + '<div class="chips">' + btns(YN, tkAns("place", "start"), "tkans", "chip").replaceAll('data-v="', 'data-v="place|start|') + "</div></div>" : '<p class="hint">Trace it on your house drawing first, then check where bulb 1 is.</p>');
  }
  let h = t.steps.map((s) => tkStep(t, s)).join("");
  if (t.count) { const g = +tkAns("count", "groups"), r = +(tkAns("count", "rest") ?? 0); if (g) { const n = g * 5 + r; h += '<div class="tkstep"><p><b>' + n + " Bulbs</b> (" + g + " groups of 5" + (r ? " plus " + r : "") + "). The app has " + d.bulbs + ".</p>" + (n !== d.bulbs && n >= 1 && n <= mostOf(d.driver) ? '<button class="btn pri" data-a="tkbulbs" data-v="' + n + '">Use ' + n + " Bulbs</button>" : "") + "</div>"; } }
@@ -943,7 +1116,7 @@ function tkDlg() {
 /** The answers as plain text, to paste into any AI that is helping teach the app this light. */
 function tkResults() {
  const d = tkDev(), r = TR[tkId] ?? {}, a = (t, k) => { const v = r[t]?.[k]; return v == null ? "not answered" : v === "yes" ? "Yes" : v === "no" ? "No" : String(v); };
- const L = ["Light test results from the Lights app", "Light: " + d.name + ", " + KIND[d.driver] + ", set to " + d.bulbs + " bulbs, hangs: " + (d.route.length ? runOf(d.route)?.name ?? "custom route" : "not on the drawing yet"), ""];
+ const L = ["Light test results from the Lights app", "Light: " + d.name + ", " + TYPES[typeOf(d)].name + ", " + KIND[d.driver] + (typeOf(d) === "bulb" ? "" : ", set to " + d.bulbs + " bulbs") + ", hangs: " + (d.route.length ? sidesOf(d.route).join(" > ") : "not on the drawing yet"), ""];
  tkList().forEach((t, i) => {
   let line = (i + 1) + ". " + t.name + ": ";
   if (t.pair) line += "with " + (S.devices.find((x) => x.id === r.pair?.with)?.name ?? "the other strand") + ". Both starts as expected? " + a("pair", "starts") + " Ends meet as expected? " + a("pair", "ends");
@@ -964,7 +1137,7 @@ function tkFollow(j) {
  const box = $("#tkstat"); if (box) box.innerHTML = tkStatus();
 }
 Object.assign(A, {
- devtest: (v) => { tkId = v; tkText = ""; tkOpen = tkList().find((t) => !tkDone(t))?.id ?? "basics"; tkDlg(); },
+ devtest: (v) => { if (!S.devices.find((x) => x.id === v)?.driver) return A.devconn(v); tkId = v; tkText = ""; tkOpen = tkList().find((t) => !tkDone(t))?.id ?? "basics"; tkDlg(); },
  tkwith: (v) => { tkWith = v; tkDlg(); },
  tkshow: async (v, b) => { const o = b.dataset.o ? JSON.parse(b.dataset.o) : {}; const r = await act("/api/test/show", { id: tkId, pattern: v, ...o }); if (r.ok && o.with) await ask("/api/test/answer", { id: tkId, test: "pair", key: "with", value: o.with }); if (r.ok) tkDlg(); },
  tkpts: async (v) => { const r = await act("/api/test/show", { id: tkId, pattern: "points", n: +v }); if (r.ok) tkDlg(); },
@@ -972,7 +1145,7 @@ Object.assign(A, {
  tkstop: async () => { const r = await act("/api/test/stop"); if (r.ok) tkDlg(); },
  tkans: (v) => { const [t, k, x] = v.split("|"); return tkSay(t, k, tkAns(t, k) === x ? "" : x); },
  tkbulbs: async (v) => { const d = tkDev(); const r = await act("/api/device", { id: d.id, device: { ...d, bulbs: +v } }); if (r.ok) { toast("Saved " + v + " Bulbs"); tkDlg(); } },
- tkrun: async (v) => { const d = tkDev(), route = structuredClone(HOUSE.runs.find((r) => r.id === v)?.path ?? []); const r = await act("/api/device", { id: d.id, device: { ...d, route } }); if (r.ok) { await ask("/api/test/answer", { id: tkId, test: "place", key: "start", value: "" }); tkDlg(); } },
+ tktrace: () => { const d = tkDev(); openTrace({ name: d.name, type: d.type, route: d.route, skip: d.id, done: async (route) => { const r = await act("/api/device", { id: d.id, device: { ...tkDev(), route } }); if (r.ok) { await ask("/api/test/answer", { id: tkId, test: "place", key: "start", value: "" }); await poll(); if (screen === "settings") settings(); tkDlg(); } }, back: () => tkDlg() }); },
  tkflip: async () => { const d = tkDev(); const r = await act("/api/device", { id: d.id, device: { ...d, route: flip(d.route) } }); if (r.ok) { await ask("/api/test/answer", { id: tkId, test: "place", key: "start", value: "" }); tkDlg(); } },
  tkcopy: () => { tkText = tkResults(); tkDlg(); const x = $("#tktext"); x.focus(); x.select(); let ok = false; try { ok = document.execCommand("copy"); } catch { /* old browsers */ } if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(tkText).then(() => toast("Copied"), () => {}); else toast(ok ? "Copied" : "Select the text and copy it"); },
  tkreset: () => { const d = tkDev(); dialog("Start Over?", "<p>Forgets every answer for " + esc(d.name) + ".</p>", "Start Over", async () => { if (!await inDlg("/api/test/clear", { id: tkId })) return false; setTimeout(() => A.devtest(tkId), 0); }, true); },
@@ -985,7 +1158,7 @@ let last = 0;
  const t = still ? 1 : Math.max(0, ms - start) / 1000, u = still ? 1 : ms / 1000;
  if (screen === "home") house($("#house"), liveNow(), t);
  if (screen === "editor" && ed) house($("#ehouse"), asList(ed), t);
- if (screen === "login") house($("#lghouse"), [{ id: "_demo", theme: WARMTH, level: 80, pw: 1 }], t);
+ if (screen === "login") house($("#lghouse"), [], t);
  if (screen === "lights") house($("#lhouse"), liveNow(), t);
  strings.forEach((c) => { if (!c.isConnected) strings.delete(c); else if (c._on !== false) { const th = c._th() ?? WARMTH; string(c, th, c.dataset.t.startsWith("live:") ? t : u, c._pw()); } });
 })(0);

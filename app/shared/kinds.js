@@ -6,18 +6,29 @@
 // most: the most bulbs the app will send to it.
 // fields: extra settings the person types in, in the order the page shows them. "secret" fields are never sent back to the page.
 // default: the value when none is given (lights saved before the setting existed).
+// group: where Connect lists it: "brand" (a maker's own lights), "generic" (controllers that run many brands) or "testing".
+// A light has a type too (what it physically is): TYPES below. A light can be added (name, type, where it hangs) before it is connected;
+// until then its driver is null and nothing is ever sent to it.
+
+/** What a light physically is. "strand": many bulbs along a line, traced on the house. "bulb": one bulb, one spot on the house. */
+export const TYPES = {
+  strand: { name: "Strand", help: "A string of bulbs along the roof, the gutter or a wall. You trace where it runs." },
+  bulb: { name: "Single Bulb", help: "One bulb on its own, like a porch light or a garage light. You tap where it is." },
+};
+export const GROUPS = { brand: "Brand", generic: "Generic", testing: "Testing" };
 
 const MAC = /^([0-9A-F]{2}:){7}[0-9A-F]{2}$/i;
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*$/i;
 
 export const KINDS = {
+  govee: null, lumary: null, tuya: null, wled: null, // the order Connect lists them in (each is filled in below)
   pretend: {
-    name: "Pretend Light", most: 300, paint: "bulbs", fields: [],
+    name: "Pretend Light", group: "testing", most: 300, paint: "bulbs", fields: [],
     help: "Only shows in the app. Use it to try everything before your real lights are set up.",
   },
   govee: {
-    name: "Govee (LAN Control)", most: 120, paint: "bulbs", find: true,
-    help: "A Govee light with LAN Control. In the Govee Home app, open the light, tap the gear, and turn on LAN Control.",
+    name: "Govee", group: "brand", most: 120, paint: "bulbs", find: true,
+    help: "A Govee light with LAN Control (strands and bulbs). In the Govee Home app, open the light, tap the gear, and turn on LAN Control.",
     fields: [
       { key: "device", label: "Device ID", placeholder: "AA:BB:CC:DD:EE:FF:00:11", max: 23, upper: true, test: (v) => MAC.test(v),
         bad: "Type the light's Device ID: 8 pairs of letters and numbers with colons, as the Govee app shows it.",
@@ -25,8 +36,8 @@ export const KINDS = {
     ],
   },
   wled: {
-    name: "WLED", most: 300, paint: "bulbs",
-    help: "A strand run by a WLED controller (ESP32 or ESP8266). The app sends it colors over your network. In WLED, Config > Sync Interfaces > Receive UDP Realtime must be on.",
+    name: "WLED", group: "generic", most: 300, paint: "bulbs",
+    help: "A strand or bulb run by a WLED controller (ESP32 or ESP8266). The app sends it colors over your network. In WLED, Config > Sync Interfaces > Receive UDP Realtime must be on.",
     fields: [
       { key: "host", label: "Address", placeholder: "192.168.1.50 or wled-roof.local", max: 253, test: (v) => HOST.test(v),
         bad: "Type the WLED controller's address: its IP address (like 192.168.1.50) or its name (like wled-roof.local).",
@@ -34,7 +45,7 @@ export const KINDS = {
     ],
   },
   tuya: {
-    name: "Wi-Fi Light (Tuya / Smart Life)", most: 300, paint: "one",
+    name: "Tuya / Smart Life", group: "brand", most: 300, paint: "one",
     help: "Some Wi-Fi lights built on Tuya (Smart Life and brands like Lumary) can be run on your network with three things from the Tuya developer site. Only lights with Tuya's common light settings work (the app checks when you test it), and the whole strand shows one color at a time.",
     fields: [
       { key: "device", label: "Device ID", placeholder: "bf1234567890abcdefgh", max: 32, test: (v) => /^[a-z0-9]{10,32}$/i.test(v),
@@ -53,6 +64,12 @@ export const KINDS = {
     ],
   },
 };
+// Lumary lights are built on Tuya: the same driver and settings, listed under its own name so people find it.
+KINDS.lumary = { ...KINDS.tuya, name: "Lumary", driver: "tuya",
+  help: "Lumary lights run on Tuya. The app runs them on your network with three things from the Tuya developer site (see docs/tuya-lights.md). The whole strand shows one color at a time." };
+for (const k of Object.keys(KINDS)) if (!KINDS[k]) delete KINDS[k];
+/** The driver file a kind uses (Lumary uses Tuya's). */
+export const driverOf = (kind) => KINDS[kind]?.driver ?? kind;
 
 /** Check the kind and its fields for a light being saved. old: the light as saved before (a secret left blank keeps its old value). */
 export function cleanKind(x, old = null) {

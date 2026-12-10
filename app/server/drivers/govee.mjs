@@ -63,3 +63,32 @@ export class Strand {
   async #stop() { if (this.#streaming) { await this.#razer([0xbb, 0, 1, 0xb1, 0]); this.#streaming = false; await this.#sleep(150); } }
   #pt(bytes) { const b = Buffer.alloc(20); Buffer.from(bytes).copy(b); b[19] = b.subarray(0, 19).reduce((a, c) => a ^ c, 0); return this.#send("ptReal", { command: [b.toString("base64")] }); }
 }
+
+/** A single Govee bulb over the local network (LAN Control on). One color at a time ("colorwc"), sent only when it changes,
+ *  and at most every GAP_MS so a fading theme does not flood the bulb. status() asks what it reports, like Strand. */
+export class GoveeBulb {
+  static GAP_MS = 400;
+  #send; #sleep; #status; #now; #last = null; #at = -Infinity;
+  constructor(send, { sleep = wait, status = async () => null, now = () => Date.now() } = {}) { this.#send = send; this.#sleep = sleep; this.#status = status; this.#now = now; }
+  async setPower(on) {
+    let heard = false;
+    for (let i = 0; i < 3; i++) {
+      await this.#send("turn", { value: on ? 1 : 0 }); this.#last = null;
+      await this.#sleep(on ? 200 : 400);
+      if (!on && i === 0) continue;
+      const s = await this.#status();
+      if (s) heard = true;
+      if (s?.on === on) return;
+    }
+    if (!heard) throw new Error("not responding");
+    if (!on) throw new Error("still on");
+  }
+  async setBrightness(v) { await this.#send("brightness", { value: v }); await this.#sleep(200); }
+  /** colors: one color (a list of one, as the player sends every light). */
+  async setColors(colors) {
+    const [r, g, b] = colors[0] ?? [0, 0, 0], key = r + "," + g + "," + b;
+    if (key === this.#last || this.#now() - this.#at < GoveeBulb.GAP_MS) return;
+    await this.#send("colorwc", { color: { r, g, b }, colorTemInKelvin: 0 });
+    this.#last = key; this.#at = this.#now();
+  }
+}

@@ -5,9 +5,9 @@ A driver is the only part of the app that knows how to talk to one kind of light
 | Kind | File | Shows | Tried on real lights |
 |---|---|---|---|
 | Pretend Light | `pretend.mjs` | Every bulb, in the app only | Not a real light |
-| Govee (LAN Control) | `govee.mjs`, `govee-finder.mjs` | Every bulb (up to 120) | Yes: Govee Pro Outdoor (H706C) |
+| Govee (LAN Control) | `govee.mjs`, `govee-finder.mjs` | Every bulb (up to 120); a single bulb gets one color (`GoveeBulb`) | Strands: yes, Govee Pro Outdoor (H706C). Single bulbs: not yet |
 | WLED | `wled.mjs` | Every bulb (up to 300) | Not yet |
-| Wi-Fi Light (Tuya / Smart Life) | `tuya.mjs` | One color at a time | Not yet |
+| Tuya / Smart Life, Lumary | `tuya.mjs` | One color at a time | Not yet |
 
 If you try one marked "Not yet", please open an issue with what worked and what did not (the test kit's **Copy Results For Your AI** text is perfect for this).
 
@@ -36,7 +36,7 @@ Rules every driver should follow:
 ## Adding A New Kind Of Light
 
 1. Copy `template.mjs` to `<kind>.mjs` and fill it in.
-2. Add the kind to `KINDS` in `app/shared/kinds.js`: its name, how many bulbs it can take, `paint` (`"bulbs"` or `"one"`), a help line, and the fields the person types in Add A Light (with a check for each).
+2. Add the kind to `KINDS` in `app/shared/kinds.js`: its name, its `group` on the Connect screen (`"brand"`, `"generic"` or `"testing"`), how many bulbs it can take, `paint` (`"bulbs"` or `"one"`), a help line, and the fields the person types in Connect (with a check for each). A brand built on another kind's protocol can reuse it with `driver` (Lumary uses `tuya`). A light's type (Strand or Single Bulb, `TYPES`) is separate: a driver for a single bulb gets one color per frame.
 3. Add one line to `MAKERS` in `index.mjs` (pass `home: ctx.home` on to the driver).
 4. Add tests in `app/test/drivers.test.mjs` (pretend the light's side, like the Tuya tests do).
 5. Run `node --test app/test/*.test.mjs`, then add the light in Settings > Devices and run the test kit on it.

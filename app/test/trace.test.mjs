@@ -1,0 +1,49 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { routeOf, legsOf, layout } from "../shared/engine.js";
+import { cleanDevice } from "../server/store.mjs";
+
+// Where It Hangs: a light traced on the house drawing, one side at a time.
+const twoSides = [{ view: "front", pts: [[450, 210], [585, 210], [720, 210]] }, { view: "back", pts: [[180, 210], [400, 210]] }];
+
+test("taps become a route: one part per two taps in a row, side by side, from bulb 1", () => {
+  assert.deepEqual(routeOf(twoSides), [["front", 450, 210, 585, 210], ["front", 585, 210, 720, 210], ["back", 180, 210, 400, 210]]);
+});
+
+test("a side with one tap is a single spot, and a side with no taps adds nothing", () => {
+  assert.deepEqual(routeOf([{ view: "front", pts: [[300, 200]] }, { view: "left", pts: [] }]), [["front", 300, 200, 300, 200]]);
+});
+
+test("a saved route comes back as the same taps, so it can be changed", () => {
+  assert.deepEqual(legsOf(routeOf(twoSides)), twoSides);
+  const spot = [{ view: "front", pts: [[300, 200]] }];
+  assert.deepEqual(legsOf(routeOf(spot)), spot);
+});
+
+test("going Front, Back, then Front again keeps three separate legs", () => {
+  const legs = [{ view: "front", pts: [[100, 200], [200, 200]] }, { view: "back", pts: [[300, 200], [400, 200]] }, { view: "front", pts: [[700, 200], [800, 200]] }];
+  assert.deepEqual(legsOf(routeOf(legs)), legs);
+});
+
+test("a jump on the same side (a gap) starts a new leg instead of joining the lines", () => {
+  const route = [["front", 100, 200, 200, 200], ["front", 300, 200, 400, 200]];
+  assert.equal(legsOf(route).length, 2);
+});
+
+test("bulbs go only where it was traced: nothing between the sides (a hidden run through the attic)", () => {
+  const lay = layout([{ id: "a", bulbs: 50, route: routeOf(twoSides) }])["a"];
+  assert.equal(lay.bulbs.length, 50);
+  assert.ok(lay.bulbs.every((b) => (b.view === "front" && b.x >= 450 && b.x <= 720) || (b.view === "back" && b.x >= 180 && b.x <= 400)));
+  assert.equal(lay.bulbs[0].view, "front", "bulb 1 is where the tracing started");
+});
+
+test("a single spot puts every bulb on it", () => {
+  const lay = layout([{ id: "a", bulbs: 3, route: routeOf([{ view: "front", pts: [[300, 200]] }]) }])["a"];
+  assert.deepEqual(lay.bulbs.map((b) => [b.x, b.y]), [[300, 200], [300, 200], [300, 200]]);
+});
+
+test("a detailed tracing fits: up to 400 parts are saved, more is refused", () => {
+  const legs = (n) => [{ view: "front", pts: Array.from({ length: n + 1 }, (_, i) => [i, 200]) }];
+  assert.equal(cleanDevice({ name: "Roof", driver: "pretend", bulbs: 50, route: routeOf(legs(400)) }).route.length, 400);
+  assert.throws(() => cleanDevice({ name: "Roof", driver: "pretend", bulbs: 50, route: routeOf(legs(401)) }), /too many parts/);
+});

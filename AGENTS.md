@@ -6,7 +6,7 @@ Pi House Lights runs holiday lights from a Raspberry Pi with a web app for phone
 1. `app/server/main.mjs` starts everything. `web.mjs` is the web server and its API (`/api/...`), `store.mjs` saves and checks everything in `data/app/app.json`, `director.mjs` decides what plays now (schedules, holidays, hand changes), `player.mjs` sends frames to the lights about 8 times a second.
 2. `app/server/drivers/` has one driver per kind of light. Read `app/server/drivers/README.md` before adding or changing one. The kinds and their settings are listed in `app/shared/kinds.js`.
 3. `app/shared/` is used by both the server and the page: `engine.js` (themes to colors), `schedule.js` (what plays when), `holidays.js`, `kinds.js`.
-4. `app/web/` is the whole page: `index.html`, `app.css`, `app.js` (no build step, no framework). `house.json` is the default house drawing.
+4. `app/web/` is the whole page: `index.html`, `app.css`, `app.js` (no build step, no framework). There is no built-in house: the viewer uploads a `house.json` (made-up examples in `examples/`) and traces each light's route on it (Where It Hangs).
 5. `app/test/` has the tests (`node --test app/test/*.test.mjs`). `app/tools/` has small command-line tools (check a house drawing, reset the password).
 6. `docs/` is for people setting up the app; `setup/` has the Pi install script.
 

@@ -22,7 +22,8 @@ export class Lights {
   async sync(devices) {
     const keep = new Set();
     for (const d of devices) {
-      const kind = this.#kind(d), fields = (KINDS[d.driver]?.fields ?? []).map((f) => d[f.key] ?? null), key = JSON.stringify([kind, d.driver, d.bulbs, fields]);
+      if (!d.driver) continue; // added but not connected yet: nothing is ever sent to it
+      const kind = this.#kind(d), fields = (KINDS[d.driver]?.fields ?? []).map((f) => d[f.key] ?? null), key = JSON.stringify([kind, d.driver, d.type, d.bulbs, fields]);
       keep.add(d.id);
       if (this.#made.get(d.id)?.key === key) continue;
       this.#made.get(d.id)?.driver.close?.();
@@ -48,7 +49,7 @@ export class Lights {
 /** A pretend light that behaves like the real kind would: a one-color kind shows one color at a time. */
 function pretendFor(d) {
   const p = pretendLight({ keep: false });
-  if (KINDS[d.driver]?.paint !== "one") return p;
+  if (KINDS[d.driver]?.paint !== "one" || d.type === "bulb") return p;
   const w = oneColor({ ...p, setColor: (c) => p.setColors(Array.from({ length: d.bulbs }, () => c)) });
   w.light = p.light;
   return w;

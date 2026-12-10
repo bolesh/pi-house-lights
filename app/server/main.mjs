@@ -4,8 +4,9 @@
 //   devices on its wired and Wi-Fi networks can (see network.mjs). Lasting choices go in <data>/network.json (app/tools/networks.mjs).
 // --pretend: every light is a pretend one, even a Govee light (for trying the app on a computer, away from the real lights).
 // --no-holidays: a fresh copy starts with every holiday off.
-// The house drawing: house.json in the data folder if there is one, else the example house that comes with the app.
-import { existsSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+// The house drawing: house.json in the data folder, uploaded in Get Started or Settings > Devices > Your House. There is no example house:
+// until one is uploaded the page asks for it (the repo's examples/ folder only shows the format, for the AI that makes the file).
+import { existsSync, readFileSync, writeFileSync, renameSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
@@ -38,8 +39,7 @@ const allowed = (ip) => home.page(ip);
 const version = (() => { try { return readFileSync(here("../../VERSION"), "utf8").trim() || "dev"; } catch { return "dev"; } })();
 const store = new Store(dir, { starters: read("starters.json"), groups: read("starter-groups.json"), playlists: read("starter-playlists.json"), holidays: !o["no-holidays"] }), auth = new Auth(dir);
 
-const own = join(dir, "house.json"), example = here("../web/house.json");
-const exampleHouse = () => readFileSync(example, "utf8");
+const own = join(dir, "house.json"), NONE = '{"views":[]}';
 const centerOf = (t) => { try { const c = JSON.parse(t).frontCenter; return Number.isFinite(c) ? c : null; } catch { return null; } };
 /** Settings > Devices > Your House: the uploaded file is checked first; one with problems is never saved. */
 const houseSave = (text) => {
@@ -49,13 +49,7 @@ const houseSave = (text) => {
   player.setCenter(centerOf(text), store.devices()); log("House drawing: a new one was uploaded");
   return { saved: true, ...r };
 };
-/** Back to the example house. The uploaded one is kept in backups, in case it is wanted again. */
-const houseExample = () => {
-  if (existsSync(own)) renameSync(own, join(dir, "backups", "house-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json"));
-  player.setCenter(centerOf(readFileSync(example, "utf8")), store.devices()); log("House drawing: back to the example house");
-  return { saved: true };
-};
-const house = () => { try { const f = existsSync(own) ? own : example, t = readFileSync(f, "utf8"); JSON.parse(t); return t; } catch (e) { log("House drawing: " + e.message); return readFileSync(example, "utf8"); } };
+const house = () => { if (!existsSync(own)) return NONE; try { const t = readFileSync(own, "utf8"); JSON.parse(t); return t; } catch (e) { log("House drawing: " + e.message); return NONE; } };
 
 const lights = new Lights({ pretend: o.pretend, openNetwork, log, home });
 const player = new Player(await lights.sync(store.devices()), { devices: store.devices(), log, center: JSON.parse(house()).frontCenter ?? null }), outages = new Outages({ file: resolve(dir, "outages.json") });
@@ -64,7 +58,7 @@ const director = new Director(store, player, { file: resolve(dir, "hand.json"), 
 lights.watch(() => player.ours);
 const kit = new TestKit({ player, driver: (id) => lights.driver(id), device: (id) => store.devices().find((d) => d.id === id), file: resolve(dir, "tests.json"), log });
 const devicesChanged = async () => { player.setLights(store.devices(), await lights.sync(store.devices())); director.tick(); };
-const server = makeServer({ store, director, auth, outages, history, lights, house, example: exampleHouse, houseSave, houseExample, houseOwn: () => existsSync(own), allowed, findPlace, health: { app: "pi-house-lights", version, pid: process.pid }, devicesChanged, kit, log: (...a) => log(a.map((x) => x?.stack ?? x).join(" ")) });
+const server = makeServer({ store, director, auth, outages, history, lights, house, houseSave, houseOwn: () => existsSync(own), houseAt: () => { try { return statSync(own).mtimeMs; } catch { return null; } }, allowed, findPlace, health: { app: "pi-house-lights", version, pid: process.pid }, devicesChanged, kit, log: (...a) => log(a.map((x) => x?.stack ?? x).join(" ")) });
 server.on("error", (e) => { log("Web page: " + e.message); process.exit(1); });
 // --port 8090,80: the first port is required; any extra port (80 for a plain http://name.local address) is optional, so a missing permission does not stop the lights.
 const [first, ...extra] = o.port.split(",").map((p) => +p);

@@ -5,7 +5,7 @@ The app knows Govee (LAN Control), WLED and Tuya / Smart Life Wi-Fi lights. If y
 ## Before You Start
 
 1. **Find out how the light can be controlled on your network.** Search for "<brand> <model> local control", "LAN API" or "Home Assistant". If Home Assistant can run it without the cloud, there is usually a way. If the light only works through the brand's cloud or Bluetooth, the app cannot drive it (yet).
-2. **Run the test kit on a Pretend Light** (Settings > Devices > Add A Light > Pretend Light > Test) to see what the tests look like, then note what your real light can do in its own app: every bulb a different color? sections? only one color?
+2. **Run the test kit on a Pretend Light** (Settings > Devices > Add A Light, then Connect > Pretend Light, then Test) to see what the tests look like, then note what your real light can do in its own app: every bulb a different color? sections? only one color?
 
 ## The Prompt
 

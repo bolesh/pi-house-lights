@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, existsSync, readdirSync, rmSync, copyFileSync 
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { cleanTheme, lightIds, MAX_BULBS } from "../shared/engine.js";
-import { KINDS, cleanKind } from "../shared/kinds.js";
+import { KINDS, TYPES, cleanKind } from "../shared/kinds.js";
 import { AHEAD, addDays, cleanName, cleanPlaylist, cleanSchedule, clash, draw, fillNights, findSchedule, isDate } from "../shared/schedule.js";
 import { HOLIDAYS, allEvents, cleanEvent, holidayDefaults, setPlace } from "../shared/holidays.js";
 import { writeJson } from "./file.mjs";
@@ -14,22 +14,31 @@ const localDate = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-$
 const gone = (what) => new Error(`That ${what} no longer exists.`);
 const same = (a, b) => a.toLowerCase() === b.toLowerCase();
 export const DRIVERS = Object.keys(KINDS);
-const ROUTE_MAX = 60;
-/** Check a light from Settings > Devices. route: where it hangs on the house drawing, in the order the strand runs. */
+const ROUTE_MAX = 400; // a traced light: one part between each two taps, so a detailed house needs room
+/** Check a light from Settings > Devices. type: "strand" or "bulb" (shared/kinds.js TYPES). route: where it hangs on the house drawing,
+ *  in the order the strand runs (a bulb: one spot). driver: how the app talks to it, or none yet: a light can be added first and connected later. */
 export function cleanDevice(x, old = null) {
   if (!x || typeof x !== "object") throw new Error("The light is missing.");
   const name = cleanName(x.name, "Give the light a name.");
-  if (!DRIVERS.includes(x.driver)) throw new Error("Choose what kind of light it is.");
-  const bulbs = Number(x.bulbs), most = Math.min(KINDS[x.driver].most, MAX_BULBS);
-  if (!Number.isInteger(bulbs) || bulbs < 1 || bulbs > most) throw new Error(`Bulbs must be a whole number from 1 to ${most}.`);
+  const type = x.type ?? "strand"; // lights saved before types existed are strands
+  if (!TYPES[type]) throw new Error("Choose what type of light it is.");
+  const driver = x.driver ? x.driver : null;
+  if (driver !== null && !DRIVERS.includes(driver)) throw new Error("Choose how the app connects to it.");
+  let bulbs = 1;
+  if (type === "strand") {
+    const most = Math.min(KINDS[driver]?.most ?? MAX_BULBS, MAX_BULBS);
+    bulbs = Number(x.bulbs ?? 50);
+    if (!Number.isInteger(bulbs) || bulbs < 1 || bulbs > most) throw new Error(`Bulbs must be a whole number from 1 to ${most}.`);
+  }
   const route = Array.isArray(x.route) ? x.route : [];
   if (route.length > ROUTE_MAX) throw new Error("That route has too many parts.");
-  const out = { name, driver: x.driver, bulbs, route: route.map((r) => {
+  const out = { name, type, driver, bulbs, route: route.map((r) => {
     const ok = Array.isArray(r) && (r.length === 5 || r.length === 6) && typeof r[0] === "string" && /^[a-z0-9-]{1,20}$/.test(r[0]) && r.slice(1, 5).every((v) => Number.isFinite(v) && Math.abs(v) < 5000) && (r.length === 5 || (Number.isInteger(r[5]) && r[5] >= 0 && r[5] <= MAX_BULBS));
     if (!ok) throw new Error("Where it hangs is not valid.");
     return r.slice(0, 5).map((v, i) => (i ? Math.round(v * 10) / 10 : v)).concat(r.length === 6 ? [r[5]] : []);
   }) };
-  return Object.assign(out, cleanKind(x, old));
+  if (type === "bulb" && out.route.length) { const [v, a, b] = out.route[0]; out.route = [[v, a, b, a, b]]; } // a bulb is one spot
+  return driver ? Object.assign(out, cleanKind(x, old)) : out;
 }
 /** Lists of lights after one was added or removed. "Every light" stays every light: a list that had them all gets the new one. */
 const grow = (list, before, id) => (before.every((l) => list.includes(l)) ? [...list, id] : list);
@@ -317,8 +326,8 @@ export class Store {
       const name = typeof place.name === "string" ? place.name.trim().replace(/\s+/g, " ").slice(0, 80) : "";
       place = { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, ...(name ? { name } : {}) };
     }
-    const was = now.setup ?? {}, s = x?.setup ?? {}; // Get Started on Home: example = "Use The Example For Now" was tapped; hidden = "Hide This"
-    const setup = { example: typeof s.example === "boolean" ? s.example : was.example === true, hidden: typeof s.hidden === "boolean" ? s.hidden : was.hidden === true };
+    const was = now.setup ?? {}, s = x?.setup ?? {}; // Get Started on Home: hidden = "Hide This" was tapped
+    const setup = { hidden: typeof s.hidden === "boolean" ? s.hidden : was.hidden === true };
     const r = this.#plan((d) => (d.settings = { buttonColor: color.toLowerCase(), place, setup }));
     setPlace(place);
     return r;

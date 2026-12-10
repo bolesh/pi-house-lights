@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { createCipheriv, createHmac, randomBytes } from "node:crypto";
-import { KINDS, cleanKind, forPage } from "../shared/kinds.js";
+import { KINDS, GROUPS, cleanKind, driverOf, forPage } from "../shared/kinds.js";
 import { cleanDevice } from "../server/store.mjs";
 import { Wled } from "../server/drivers/wled.mjs";
 import { TuyaLight, pack, unpack, colorData, crc32, CMD } from "../server/drivers/tuya.mjs";
@@ -12,7 +12,7 @@ import { oneColor, makeDriver, MAKERS } from "../server/drivers/index.mjs";
 
 // ---------- Kinds ----------
 test("every kind has a maker, a name and sensible limits", () => {
-  for (const [k, v] of Object.entries(KINDS)) { assert.ok(MAKERS[k], k); assert.ok(v.name && v.help, k); assert.ok(v.most >= 1 && ["bulbs", "one"].includes(v.paint), k); }
+  for (const [k, v] of Object.entries(KINDS)) { assert.ok(MAKERS[driverOf(k)], k); assert.ok(GROUPS[v.group], k); assert.ok(v.name && v.help, k); assert.ok(v.most >= 1 && ["bulbs", "one"].includes(v.paint), k); }
 });
 
 test("each kind checks its own fields", () => {

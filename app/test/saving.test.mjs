@@ -97,10 +97,10 @@ test("playing: per light, higher schedule wins, past midnight belongs to the nig
 test("everything survives a restart, and settings are checked", () => {
   const { s, d, main } = rig(); s.saveSchedule(main); s.saveSettings({ buttonColor: "#D3122F" });
   for (const bad of [{ buttonColor: "red" }, { buttonColor: "#12345" }, { buttonColor: "#123456;}" }, { place: { lat: 91, lon: 0 } }, { place: { lat: "x", lon: 2 } }, { place: {} }]) assert.throws(() => s.saveSettings(bad));
-  s.saveSettings({ place: { lat: 40.7128, lon: -74.006 } }); assert.deepEqual(s.settings(), { buttonColor: "#d3122f", place: { lat: 40.71, lon: -74.01 }, setup: { example: false, hidden: false } }); // a change to one setting keeps the other
+  s.saveSettings({ place: { lat: 40.7128, lon: -74.006 } }); assert.deepEqual(s.settings(), { buttonColor: "#d3122f", place: { lat: 40.71, lon: -74.01 }, setup: { hidden: false } }); // a change to one setting keeps the other
   s.saveSettings({ place: { lat: 39.8, lon: -89.64, name: "  Springfield,  Illinois " } }); assert.deepEqual(s.settings().place, { lat: 39.8, lon: -89.64, name: "Springfield, Illinois" }); // the city it was found by is kept
-  s.saveSettings({ setup: { example: true } }); s.saveSettings({ setup: { hidden: true } }); assert.deepEqual(s.settings().setup, { example: true, hidden: true }); // Get Started: each choice is kept on its own
-  s.saveSettings({ setup: { example: "yes" } }); assert.equal(s.settings().setup.example, true); // only true or false changes it
+  s.saveSettings({ setup: { hidden: true } }); s.saveSettings({ place: null }); assert.deepEqual(s.settings().setup, { hidden: true }); // Get Started: Hide This is kept when other settings change
+  s.saveSettings({ setup: { hidden: "yes" } }); assert.equal(s.settings().setup.hidden, true); // only true or false changes it
   const again = new Store(d); assert.deepEqual(again.all(), s.all()); assert.equal(again.settings().buttonColor, "#d3122f");
 });
 

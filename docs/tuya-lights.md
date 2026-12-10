@@ -34,9 +34,9 @@ The key changes if the light is removed from the app and added again. If a light
 
 ## Adding It To The App
 
-1. Settings > Devices > Add A Light > **Wi-Fi Light (Tuya / Smart Life)**.
+1. Settings > Devices > Add A Light (name it and mark where it is), then **Connect** > **Tuya / Smart Life** (or **Lumary**).
 2. Type the Device ID, IP address and Local Key, and pick the version.
-3. Bulbs: any number is fine for a one-color light (it only sets how the strand is drawn on your house).
+3. Bulbs (Edit, for a strand): any number is fine for a one-color light (it only sets how the strand is drawn on your house).
 4. Save, then **Test** > Basics: On, Dim, Full Brightness, All Red, Off.
 
 If Basics fails:

@@ -133,7 +133,8 @@ export class Director {
   }
   status() {
     const map = this.tick(), p = this.#player.status(), { date, minute } = local(this.#now()), lights = {}, ids = this.#ids();
-    for (const l of ids) lights[l] = { on: !!map[l], theme: map[l]?.theme.id ?? null, brightness: map[l]?.level ?? this.#hand[l]?.level ?? null, error: p.lights[l]?.error ?? null, changed: !!this.#hand[l], until: this.#plan[l]?.until ?? null };
+    const linked = new Set(this.#store.data.devices.filter((d) => d.driver).map((d) => d.id)); // a light not connected yet is never on
+    for (const l of ids) lights[l] = { on: linked.has(l) && !!map[l], connected: linked.has(l), theme: linked.has(l) ? map[l]?.theme.id ?? null : null, brightness: map[l]?.level ?? this.#hand[l]?.level ?? null, error: p.lights[l]?.error ?? null, changed: !!this.#hand[l], until: this.#plan[l]?.until ?? null };
     let next = null;
     for (const k of [0, 1]) for (const e of entries(this.#store.data, addDays(date, k))) { const a = span(e.schedule)[0] + k * 1440 - minute; if (!e.skip && (e.theme || e.playlist) && a > 0 && (next === null || a < next)) next = a; }
     return { date, minute, lights, alerts: this.#outages?.alerts() ?? [], trial: this.#trial, changed: ids.some((l) => this.#hand[l]), next };
