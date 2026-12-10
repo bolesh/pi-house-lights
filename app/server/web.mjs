@@ -29,9 +29,9 @@ const STATUS = { WAIT: 429, LOGIN: 401, EXISTS: 409, NONE: 409, OVERLAP: 409 };
 /** lights: the driver manager (its pretend ones can be told to stop answering). house(): the house drawing, as JSON text; example(): the example house, shown before login.
  *  devicesChanged(): after a light is added, changed or removed. allowed(ip): who may open the page.
  *  health: { app, version, pid }, answered on /api/health to this Pi itself only (the installer checks it is really this app that answers). */
-export function makeServer({ store, director, auth, outages, history = null, lights = null, kit = null, house = () => "{}", example = () => '{"views":[]}', allowed = atHome, health = null, findPlace = async () => [], devicesChanged = async () => {}, now = () => Date.now(), log = console.error }) {
+export function makeServer({ store, director, auth, outages, history = null, lights = null, kit = null, house = () => "{}", example = () => '{"views":[]}', houseSave = () => ({ saved: false, problems: ["Not available."], warnings: [] }), houseExample = () => ({ saved: true }), houseOwn = () => false, allowed = atHome, health = null, findPlace = async () => [], devicesChanged = async () => {}, now = () => Date.now(), log = console.error }) {
   const id = (v) => (typeof v === "string" ? v : undefined);
-  const state = (rev) => ({ rev: store.rev, status: director.status(), test: kit?.status() ?? null, tests: kit?.results() ?? {}, ...(rev !== store.rev && { data: view() }) });
+  const state = (rev) => ({ rev: store.rev, status: director.status(), test: kit?.status() ?? null, tests: kit?.results() ?? {}, houseOwn: houseOwn(), ...(rev !== store.rev && { data: view() }) });
   function view() { const d = store.all(); return { devices: d.devices.map(forPage), themes: d.themes, trash: d.trash, groups: d.groups, playlists: d.playlists, schedules: d.schedules, nights: d.nights, settings: d.settings, holidays: d.holidays, special: d.special, categories: store.categories() }; }
   const pretend = () => lights?.pretendOnes ?? {};
   // Open before login.
@@ -48,6 +48,9 @@ export function makeServer({ store, director, auth, outages, history = null, lig
     // Add A Light test kit: one light at a time, while the person watches it.
     "/api/test/show": (b) => kit.show(id(b.id), id(b.pattern), { n: b.n, code: b.code, section: b.section, color: id(b.color), with: id(b.with) }),
     "/api/test/stop": () => kit.stop(),
+    // Your House: upload a house drawing (checked first), or go back to the example house.
+    "/api/house": (b) => houseSave(typeof b.text === "string" ? b.text : ""),
+    "/api/house/example": () => houseExample(),
     "/api/test/answer": (b) => kit.answer(id(b.id), id(b.test), id(b.key), b.value),
     "/api/test/clear": (b) => kit.clear(id(b.id)),
     "/api/device": async (b) => { const d = store.saveDevice(b.device, id(b.id)); await devicesChanged(); return forPage(d); },

@@ -317,7 +317,9 @@ export class Store {
       const name = typeof place.name === "string" ? place.name.trim().replace(/\s+/g, " ").slice(0, 80) : "";
       place = { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100, ...(name ? { name } : {}) };
     }
-    const r = this.#plan((d) => (d.settings = { buttonColor: color.toLowerCase(), place }));
+    const was = now.setup ?? {}, s = x?.setup ?? {}; // Get Started on Home: example = "Use The Example For Now" was tapped; hidden = "Hide This"
+    const setup = { example: typeof s.example === "boolean" ? s.example : was.example === true, hidden: typeof s.hidden === "boolean" ? s.hidden : was.hidden === true };
+    const r = this.#plan((d) => (d.settings = { buttonColor: color.toLowerCase(), place, setup }));
     setPlace(place);
     return r;
   }

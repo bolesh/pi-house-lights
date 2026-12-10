@@ -14,14 +14,12 @@ The AI never connects to the app or your lights. It only writes a text file.
 2. Attach your photos and the example `house.json`.
 3. Copy the prompt below, fill in the part about your strands, and send it.
 4. Download the file the AI made and name it `house.json`. If it gave a code block instead, copy it into a plain text editor and save it as `house.json` (in Notepad, set Save As Type to All Files so it does not become `house.json.txt`).
-5. Check it. In the `pi-house-lights` folder run:
+5. Optional: the app checks the file when you upload it (step 6), but you can also check it on a computer first. In the `pi-house-lights` folder run:
 
        node app/tools/check-house.mjs path/to/house.json
 
    If it lists problems, paste the list back to the AI and ask it to fix them.
-6. Put the file in the app's data folder as `house.json`: on the Pi that is `~/pi-house-lights/data/app/house.json` (next to `app.json`). Reload the page to see it. Restart the app once too (`sudo systemctl restart pi-house-lights`), so Center Out and Edges In use your house's middle.
-
-   To copy the file from your computer to the Pi: `scp house.json <username>@<hostname>.local:pi-house-lights/data/app/`
+6. Upload it in the app: **Upload House** in Get Started on the Home page, or Settings > Devices > Your House > **Upload House Drawing**. The app checks it first: if something is wrong, nothing changes and it lists the problems, with a Copy The List button so you can paste them back to the AI. Download Current Drawing gets the file back; Use The Example House goes back to the example (yours is kept in the app's backups).
 7. Look at it on the Home page (swipe the house to see each side). Ask the AI for changes in plain words, like "the garage door should be wider" or "the porch roof is too tall." Repeat steps 4 to 6.
 8. In Settings > Devices, edit each light and pick its place under **Where It Hangs**.
 

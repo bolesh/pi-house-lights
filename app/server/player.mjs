@@ -13,6 +13,8 @@ export class Player {
   constructor(drivers = {}, { now = () => Date.now(), devices = [], log = () => {}, center = null } = {}) {
     this.#now = now; this.#log = log; this.#center = center; this.setLights(devices, drivers);
   }
+  /** A new house drawing: frontCenter (the middle of the front, for Center Out and Edges In) may have moved. */
+  setCenter(center, devices) { this.#center = center; this.#lay = layout(devices, center); }
   /** Lights were added, changed or removed. A light that is new or has a new driver starts over. */
   setLights(devices, drivers) {
     this.#lay = layout(devices, this.#center);

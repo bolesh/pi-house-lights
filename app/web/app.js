@@ -39,8 +39,9 @@ async function ask(path, body) {
 async function act(path, body = {}) { const r = await ask(path, body); if (!r.ok && r.error) toast(r.error); return r; }
 /** For dialogs: an error shows inside, and the dialog stays open. */
 async function inDlg(path, body) { const r = await ask(path, body); if (r.ok) return r; const p = $("#derr"); if (p && r.error) { p.textContent = r.error; p.scrollIntoView({ block: "nearest" }); } return false; }
-let lastLights = "", lastMinute = "";
+let lastLights = "", lastMinute = "", houseOwn = false, testsAll = {}; // houseOwn: an uploaded house drawing is in use; testsAll: the test kit's answers
 function take(j) {
+  const ownNow = j.houseOwn === true, ownMoved = ownNow !== houseOwn; houseOwn = ownNow; testsAll = j.tests ?? {};
   const data = j.data && j.rev !== rev, lightsNow = JSON.stringify([j.status.lights, j.status.trial]), minuteNow = j.status.date + j.status.minute;
   if (j.data) { const moved = JSON.stringify(S.devices) !== JSON.stringify(j.data.devices); S = j.data; rev = j.rev; HD.setPlace(S.settings.place); if (moved) relayout(); if (!picking) setColor(S.settings.buttonColor); }
   ST = j.status; tkFollow(j);
@@ -50,6 +51,7 @@ function take(j) {
   alertBar();
   if (data || M || L) tonight();
   if (data && screen === "home") homeGrid();
+  if (ownMoved && !data && screen === "settings" && setTab === "devices" && !dlg.open && !busyInput()) settings();
   if (data && !dlg.open && !busyInput()) { if (screen === "themes") themes(); if (screen === "calendar") calendar(); if (screen === "settings") { if (setTab === "devices") settings(); else markColor(); } }
   if (M && screen === "calendar" && !dlg.open && minuteNow.endsWith("-0")) calendar();
   if ((data || L) && screen === "lights" && !sliding) lights();
@@ -173,8 +175,8 @@ const untilOf = (list) => { let best = null; for (const l of list) { const m = S
 function paint() {
  document.querySelectorAll("[data-view]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === view));
  if (!ST) return;
- const none = !IDS().length; $("#power").hidden = none; $("#addfirst").hidden = !none;
- if (none) { $("#title").textContent = "No Lights Yet"; $("#sub").textContent = "Add One In Settings > Devices"; for (const h of ["#hand", "#lhand"]) $(h).hidden = true; return; }
+ const none = !IDS().length; $("#power").hidden = none; setupBox();
+ if (none) { $("#title").textContent = "Welcome"; $("#sub").textContent = "A few steps and your lights are ready."; for (const h of ["#hand", "#lhand"]) $(h).hidden = true; return; }
  const on = IDS().filter(isOn), names = [...new Set(on.map((l) => theme(ST.lights[l].theme)?.name))].filter(Boolean), u = on.length ? untilOf(on) : nextStart();
  $("#title").textContent = !on.length ? "Lights Are Off" : names.length > 2 ? "Several Themes" : names.join(" + ");
  $("#sub").textContent = on.length ? "On Until " + (u === null ? "You Turn It Off" : at(ST.minute + u)) : u === null ? "Nothing Scheduled Right Now" : "Off Until " + at(ST.minute + u);
@@ -685,6 +687,54 @@ let picking = 0;
 const openParts = new Set(); // which folded parts of Settings are open, kept when the page is drawn again
 const fold = (id, title, body) => '<details class="fold" data-fold="' + id + '"' + (openParts.has(id) ? " open" : "") + '><summary><h2>' + title + '</h2><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary><div>' + body + '</div></details>';
 let setTab = "general"; try { const v = localStorage.getItem("lights-settab"); if (v === "devices") setTab = v; } catch { /* private window */ }
+// ---------- Get Started (Home): the order to set things up in, shown until a light is added and tested ----------
+const tested = () => Object.values(testsAll).some((t) => t && Object.keys(t).length);
+const exampleOk = () => S.settings?.setup?.example === true;
+function setupSteps() {
+ const first = (S.devices ?? [])[0], house = houseOwn ? "done" : exampleOk() ? "example" : "";
+ return [
+  ["Create Your Password", true, ""],
+  ["Set Your Town For Sunset", !!S.settings?.place, '<button class="btn" data-a="gotown">Set Town</button>'],
+  ["Add Your House Drawing", !!house, '<button class="btn' + (house ? "" : " pri") + '" data-a="houseup">' + (house ? "Upload A New One" : "Upload House") + '</button>' + (house ? "" : '<button class="lnk" data-a="houseok">Use The Example For Now</button>'), house === "example" ? "Using the example house for now." : ""],
+  ["Add Your First Light", !!first, first ? "" : '<button class="btn' + (house ? " pri" : "") + '" data-a="setupadd">Add A Light</button>'],
+  ["Test It", tested(), first && !tested() ? '<button class="btn pri" data-a="devtest" data-v="' + first.id + '">Start The Test Kit</button>' : "", first ? "" : "After a light is added."],
+ ];
+}
+function setupBox() {
+ const box = $("#setup"), steps = setupSteps(), all = steps.every((s) => s[1]);
+ box.hidden = all || S.settings?.setup?.hidden === true;
+ if (box.hidden) return;
+ const h = '<div class="sh"><h2>Get Started</h2><button class="lnk" data-a="setuphide">Hide This</button></div><ol>' + steps.map(([n, done, act, note], i) => '<li class="' + (done ? "done" : "") + '"><span class="no">' + (done ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : i + 1) + '</span><div><b>' + n + '</b>' + (note ? '<p>' + note + '</p>' : "") + '</div><span class="sact">' + act + '</span></li>').join("") + '</ol>';
+ if (h !== setupHtml) { setupHtml = h; box.innerHTML = h; } // Home is drawn again on every update: only replace it when it changed
+}
+let setupHtml = "";
+// ---------- Your House (Settings > Devices): upload a house drawing, download it, or go back to the example ----------
+function houseUpload() {
+ const i = document.createElement("input"); i.type = "file"; i.accept = ".json,application/json";
+ i.onchange = async () => {
+  const f = i.files?.[0]; if (!f) return;
+  if (f.size > 60000) { houseProblems(["The file is too big (" + Math.round(f.size / 1000) + " KB). A house drawing is usually under 20 KB. Ask the AI for the house file only."], []); return; }
+  const r = await act("/api/house", { text: await f.text() }); if (!r.ok) return;
+  if (!r.result.saved) { houseProblems(r.result.problems, r.result.warnings); return; }
+  await poll(); await loadHouse(); toast("House Drawing Saved");
+  if (r.result.warnings.length) houseProblems([], r.result.warnings);
+  if (screen === "settings") settings(); paint();
+ };
+ i.click();
+}
+let houseText = "";
+function houseProblems(problems, warnings) {
+ const list = (t, l) => l.length ? '<p class="hint" style="margin:0 0 6px"><b>' + t + '</b></p><ul class="steps">' + l.map((x) => '<li>' + esc(x) + '</li>').join("") + '</ul>' : "";
+ houseText = (problems.length ? "Problems (the app cannot use the file until these are fixed):\n" + problems.map((x) => "- " + x).join("\n") + "\n" : "") + (warnings.length ? "Warnings (it works, but check these):\n" + warnings.map((x) => "- " + x).join("\n") + "\n" : "");
+ dialog(problems.length ? "This House File Needs Fixing" : "Saved, With A Few Things To Check",
+  (problems.length ? '<p class="hint" style="margin:0 0 14px">Nothing was changed. Copy this list, paste it to the AI that made the file, and ask it to fix them and give you the whole file again.</p>' : '<p class="hint" style="margin:0 0 14px">The drawing is saved and works. If something looks off on Home, paste this list to the AI.</p>')
+  + list("Problems", problems) + list("Warnings", warnings)
+  + '<textarea id="hptext" readonly rows="4" style="width:100%;margin-top:6px">' + esc(houseText) + '</textarea><div class="chips" style="margin-top:12px"><button class="btn pri" data-a="housecopy">Copy The List</button></div>');
+}
+const houseSection = () => {
+ const own = houseOwn;
+ return '<section class="pwset first"><div class="devh"><h2>Your House</h2></div><p class="hint" style="margin:0 0 14px">' + (own ? "Using your own house drawing. Where It Hangs lists the places in it." : "Using the example house. Upload your own so Where It Hangs matches your house: see Draw Your House in the app's instructions to make one with any AI chat.") + '</p><div class="chips"><button class="btn' + (own ? "" : " pri") + '" data-a="houseup">' + (own ? "Upload A New Drawing" : "Upload House Drawing") + '</button><button class="btn" data-a="housedown">Download Current Drawing</button>' + (own ? '<button class="btn" data-a="houseex">Use The Example House</button>' : "") + '</div></section>';
+};
 // ---------- Settings > Devices: the viewer's own lights ----------
 const KIND = Object.fromEntries(Object.entries(KINDS).map(([k, v]) => [k, v.name]));
 const mostOf = (kind) => Math.min(KINDS[kind]?.most ?? E.MAX_BULBS, E.MAX_BULBS);
@@ -693,7 +743,7 @@ function devices() {
  const st = (l) => ST.lights[l]?.error ? "Not Responding" : "Connected";
  const where = (d) => !d.route.length ? "Not On The Drawing Yet" : runOf(d.route)?.name ?? "Custom Route";
  const list = (S.devices ?? []).map((d) => { const s = st(d.id); return '<div class="lrow dev"><div><b>' + esc(d.name) + '</b><p>' + KIND[d.driver] + ', ' + d.bulbs + ' Bulbs, ' + esc(where(d)) + '</p></div><span class="dst' + (s === "Connected" ? " ok" : " bad") + '">' + s + '</span><button class="btn" data-a="devtest" data-v="' + d.id + '">Test</button><button class="btn" data-a="devedit" data-v="' + d.id + '">Edit</button></div>'; }).join("");
- return '<section class="pwset first"><div class="devh"><h2>Devices</h2><button class="btn pri" data-a="devadd">Add A Light</button></div>' + (list || '<p class="hint">No lights yet. Add your first one: a Pretend Light works right away, so you can try the whole app before your real lights are set up.</p>') + '</section>';
+ return houseSection() + '<section class="pwset"><div class="devh"><h2>Devices</h2><button class="btn pri" data-a="devadd">Add A Light</button></div>' + (list || '<p class="hint">No lights yet. Add your first one: a Pretend Light works right away, so you can try the whole app before your real lights are set up.</p>') + '</section>';
 }
 let dv = null, devFound = null; // the light being added or edited; what Find Govee Lights saw
 /** The Govee lights Find saw: tap one to use its Device ID. Lights already added are marked. */
@@ -705,7 +755,8 @@ function devFoundList(d) {
 }
 function devDlg() {
  const d = dv, top = dlg.open ? dlg.scrollTop : 0, max = mostOf(d.driver), K = KINDS[d.driver];
- let b = '<label><span class="lab">Name</span><input type="text" data-dv="name" maxlength="60" value="' + esc(d.name) + '" placeholder="Example: Front Roofline"></label>'
+ let b = (!d.id && !houseOwn ? '<div class="nolights" style="margin:0 0 18px"><div><b>You\'re Using The Example House</b><p>Upload yours first so Where It Hangs matches your house.</p></div><button class="btn" data-a="houseup">Upload House</button></div>' : "")
+  + '<label><span class="lab">Name</span><input type="text" data-dv="name" maxlength="60" value="' + esc(d.name) + '" placeholder="Example: Front Roofline"></label>'
   + LAB("Kind Of Light", '<div class="chips">' + btns(KIND, d.driver, "devdrv") + '</div><p class="hint">' + esc(K.help) + '</p>');
  for (const f of K.fields) {
   const saved = f.secret && d["has" + f.key[0].toUpperCase() + f.key.slice(1)];
@@ -713,7 +764,9 @@ function devDlg() {
   else b += '<label class="fld" style="display:block"><span class="lab">' + esc(f.label) + '</span><input type="text" data-dv="' + f.key + '" maxlength="' + f.max + '" autocomplete="off" spellcheck="false" value="' + esc(d[f.key] ?? "") + '" placeholder="' + esc(saved ? "Saved. Type a new one to change it." : f.placeholder) + '"></label><p class="hint">' + esc(f.hint) + '</p>';
  }
  if (K.find) b += '<div class="tkstep"><button class="btn" data-a="devfind"' + (devFound === "looking" ? " disabled" : "") + '>' + (devFound === "looking" ? "Looking, About 5 Seconds..." : "Find Govee Lights On My Network") + '</button>' + devFoundList(d) + '</div>';
- b += '<label class="fld" style="display:block"><span class="lab">Bulbs</span><input type="number" inputmode="numeric" data-dv="bulbs" min="1" max="' + max + '" step="1" value="' + esc(d.bulbs) + '"></label><p class="hint">' + (K.paint === "one" ? "This light shows one color at a time, so the number only sets how many bulbs are drawn on your house." : "How many bulbs the strand has, 1 to " + max + ".") + '</p>';
+ // Bulbs: nobody knows the count before the test kit counts it, so a new light starts at 50 and the kit sets the real number.
+ if (d.id) b += '<label class="fld" style="display:block"><span class="lab">Bulbs</span><input type="number" inputmode="numeric" data-dv="bulbs" min="1" max="' + max + '" step="1" value="' + esc(d.bulbs) + '"></label><p class="hint">' + (K.paint === "one" ? "This light shows one color at a time, so the number only sets how many bulbs are drawn on your house." : "The test kit's Count The Bulbs sets this for you. Change it only if you know the exact number (1 to " + max + ").") + '</p>';
+ else b += '<p class="hint" style="margin-top:14px">' + (K.paint === "one" ? "This light shows one color at a time." : "You do not need to know how many bulbs it has: right after you add it, the test kit counts them with you.") + '</p>';
  const custom = d.route.length && !runOf(d.route);
  b += LAB("Where It Hangs", '<div class="chips">' + HOUSE.runs.map((r) => '<button class="chip" data-a="devrun" data-v="' + esc(r.id) + '"' + press(runOf(d.route) === r) + '>' + esc(r.name) + '</button>').join("") + (custom ? '<button class="chip" aria-pressed="true" disabled>Custom Route</button>' : "") + '<button class="chip" data-a="devrun" data-v=""' + press(!d.route.length) + '>Not On The Drawing Yet</button></div><p class="hint">Places on your house drawing. The strand\'s first bulb is where the line starts.</p>');
  if (d.id) b += '<button class="btn" style="width:100%;margin-top:22px" data-a="devtest" data-v="' + d.id + '">Test This Light</button>';
@@ -723,8 +776,10 @@ function devDlg() {
 }
 async function devSave() {
  const d = dv, device = { name: d.name, driver: d.driver, bulbs: Number(d.bulbs), route: d.route, ...Object.fromEntries(KINDS[d.driver].fields.map((f) => [f.key, d[f.key] ?? ""])) };
- if (!await inDlg("/api/device", { device, ...(d.id && { id: d.id }) })) return false;
+ const r = await inDlg("/api/device", { device, ...(d.id && { id: d.id }) }); if (!r) return false;
  toast((d.id ? "Saved " : "Added ") + d.name.trim()); if (screen === "settings") settings();
+ // A new light goes straight to the test kit, which counts its bulbs and finds where it starts.
+ if (!d.id && r.result?.id) { await poll(); tkId = r.result.id; tkText = ""; tkOpen = "basics"; tkDlg(); return false; }
 }
 document.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && ev.target.id === "pcity") { ev.preventDefault(); A.locfind(); } });
 document.addEventListener("input", (ev) => { const k = ev.target.dataset.dv; if (k && dv) dv[k] = ev.target.value; });
@@ -784,6 +839,14 @@ Object.assign(A, {
  unplug: async (v, b) => { const r = await act("/api/pretend", { id: v, fail: b.getAttribute("aria-pressed") !== "true" }); if (r.ok) outList(); },
  devfind: async () => { devFound = "looking"; devDlg(); const r = await act("/api/devices/find"); devFound = r.ok ? r.result : null; if (dv) devDlg(); },
  devpick: (v) => { dv.device = v; devDlg(); },
+ houseup: () => houseUpload(),
+ housedown: async () => { const r = await fetch("/house.json"); const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([await r.text()], { type: "application/json" })); a.download = "house.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); },
+ houseex: () => dialog("Use The Example House?", '<p class="hint" style="margin:0">Your drawing is kept in the app\'s backups. Lights placed on it keep their place, but it may not match the example house: check Where It Hangs for each light.</p>', "Use The Example House", async () => { const r = await act("/api/house/example"); if (r.ok) { dlg.close(); await poll(); await loadHouse(); toast("Using The Example House"); settings(); } }),
+ housecopy: () => { const x = $("#hptext"); x.focus(); x.select(); let ok = false; try { ok = document.execCommand("copy"); } catch { /* old browsers */ } if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(houseText).then(() => toast("Copied"), () => {}); else toast(ok ? "Copied" : "Select the text and copy it"); },
+ houseok: async () => { const r = await act("/api/settings", { setup: { example: true } }); if (r.ok) toast("Using The Example House For Now"); },
+ setuphide: async () => { const r = await act("/api/settings", { setup: { hidden: true } }); if (r.ok) toast("Hidden. Settings > Devices has everything in it."); },
+ setupadd: () => { A.godev(); A.devadd(); },
+ gotown: () => { setTab = "general"; try { localStorage.setItem("lights-settab", "general"); } catch { /* private window */ } openParts.add("place"); leaveTo("settings"); },
  devadd: () => { devFound = null; dv = { name: "", driver: "pretend", bulbs: 50, device: "", host: "", key: "", version: "3.3", route: HOUSE.runs[0]?.path ?? [] }; devDlg(); },
  devedit: (v) => { devFound = null; const d = S.devices.find((x) => x.id === v); if (!d) return; dv = { device: "", host: "", key: "", version: "3.3", ...structuredClone(d) }; devDlg(); },
  devdrv: (v) => { dv.driver = v; if (+dv.bulbs > mostOf(v)) dv.bulbs = mostOf(v); devDlg(); },

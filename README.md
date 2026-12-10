@@ -48,8 +48,11 @@ If you try a light marked "not yet", please open an issue with what worked and w
    It installs Node.js if needed, checks the app, sets it to start at boot, starts it and waits until it answers. It takes a few minutes the first time. At the end it shows the addresses that work and a **setup code**, like `K7QM-2XPA`.
 5. **Open the app** on your phone: `http://<hostname>.local` (like `http://lights.local`). If that name does not work on your phone, use another address the script printed.
 6. **Create your password** with the setup code. Only someone who can see the Pi's screen or log in to it has the code, so nobody else on your network can take the app over before you do. To see the code again: `cat data/app/setup-code.txt` (in the pi-house-lights folder).
-7. **Add your first light:** Settings > Devices > Add A Light. Then tap **Test** and walk through the test kit.
-8. **Set your town** for sunset times: Settings > General > Location For Sunset.
+7. **Follow Get Started on the Home page.** It lists the rest in order, with a button for each:
+   1. **Set your town** for sunset times.
+   2. **Add your house drawing:** upload the house file an AI made from your photos (see [Draw Your House](docs/draw-your-house.md)), or use the example house for now. It is also in Settings > Devices > Your House.
+   3. **Add your first light:** pick its kind and where it hangs. You do not need to know how many bulbs it has.
+   4. **Test it:** the test kit opens right after you add a light. It counts the bulbs and finds which end is bulb 1 while you watch.
 
 ## Try It On Your Computer First
 
