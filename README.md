@@ -29,11 +29,13 @@ If you try a light marked "not yet", please open an issue with what worked and w
 
 ## Set Up On A Raspberry Pi
 
-1. **Put Raspberry Pi OS Lite on the card** with [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Before writing, open the settings (Edit Settings) and set:
-   1. a **hostname**, like `lights` (the app will be at `http://lights.local`)
-   2. a **username and password**
-   3. your **Wi-Fi** (or plug the Pi into your router)
-   4. **SSH** on (Services tab)
+1. **Put Raspberry Pi OS Lite on the card** with [Raspberry Pi Imager](https://www.raspberrypi.com/software/). Choose your Pi model, then **Raspberry Pi OS (other) > Raspberry Pi OS Lite** (64-bit on a Pi 3, 4 or 5), then your card. Imager then walks through its **Customisation** pages (in older versions of Imager they are under Edit Settings):
+   1. **Hostname:** a name like `lights` (the app will be at `http://lights.local`). If you already have a device with that name, pick another.
+   2. **Localisation:** your time zone, so schedules start on time.
+   3. **User:** a username and password.
+   4. **Wi-Fi:** your home Wi-Fi, or skip it and plug the Pi into your router with a cable.
+   5. **Remote access:** turn **SSH** on, with password login.
+   6. **Raspberry Pi Connect:** leave it **off**. The app does not need it.
 2. Put the card in the Pi, power it on and give it a couple of minutes.
 3. **Connect to it** from a computer: open Terminal (Mac, Linux) or PowerShell (Windows) and type `ssh <username>@<hostname>.local`, for example `ssh pi@lights.local`.
 4. **Install the app:**

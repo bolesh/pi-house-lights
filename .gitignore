@@ -1,5 +1,7 @@
 # Your lights, themes, schedules and password live here: never commit them
 data/
+# The checked copies of the app the service runs (setup/install.sh)
+release/
 setup/last-test.log
 node_modules/
 *.log

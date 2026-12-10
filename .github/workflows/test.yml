@@ -1,0 +1,47 @@
+# Tests on Linux, on every push: the app's tests on Node.js 20 and 22, the shell scripts (bash -n, ShellCheck), the service file
+# (systemd-analyze verify), and a real install on a machine with systemd (ports in use, an update that fails, going back).
+# This is not a Raspberry Pi and has no lights: it does not replace docs/hardware-acceptance-tests.md.
+name: Tests
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node -v && uname -a && cat /etc/os-release | head -2
+      - name: App tests
+        run: node --test app/test/
+      - name: Shell scripts
+        run: |
+          for f in setup/*.sh .github/installer-test.sh; do bash -n "$f"; done
+          shellcheck --version | head -2
+          shellcheck setup/*.sh .github/installer-test.sh
+      - name: Service file
+        run: |
+          node setup/service.mjs --repo "$PWD" --node "$(command -v node)" --user "$(id -un)" --ports 8090,80 --app "$PWD/app" > pi-house-lights.service
+          systemd-analyze --version | head -1
+          systemd-analyze verify ./pi-house-lights.service
+          # A real mistake must make verify fail (the installer relies on its exit code).
+          sed '/^ExecStart=/d' pi-house-lights.service > broken.service
+          if systemd-analyze verify ./broken.service; then echo "verify did not catch a broken service file"; exit 1; fi
+  installer:
+    runs-on: ubuntu-latest
+    needs: tests
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install, update, fail and go back
+        run: bash .github/installer-test.sh

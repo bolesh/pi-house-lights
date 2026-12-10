@@ -4,25 +4,38 @@
 # What it does:
 #   1. Installs Node.js 22 (from nodejs.org, checked against its published checksum) if Node.js 20 or newer is not already there.
 #   2. Runs the app's tests. If they fail it stops here, before the running app is touched.
-#   3. Copies your data (data/app) to data/backups/before-update-<date>, then makes the service that starts the app at boot: pi-house-lights.
-#   4. Starts it and waits until the app really answers. Then shows the addresses that work, and the setup code for the first password.
-#      If the app does not answer, it says so and shows how to go back to the version that last worked.
+#   3. Checks the ports are free (or already the app's own), makes a copy of the checked app in release/, and checks the service file.
+#   4. Stops the app, copies your data (data/app) and the old service file to data/backups/before-update-<date> while nothing is writing,
+#      switches to the new copy and starts it.
+#   5. Waits until the service is running AND its own process answers as Pi House Lights, with the version just installed.
+#      If it does not, it goes back by itself: the copy that worked before, its service file and your data from step 4.
+# The service runs release/current, never this git folder, so "git pull" changes nothing until this script has checked the new version.
 # It never touches your lights: a fresh install has no lights until you add one in Settings > Devices.
 # Other ports: PI_HOUSE_LIGHTS_PORTS=8091,80 bash setup/install.sh (the first is required; the others are optional).
 set -euo pipefail
+umask 077
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SERVICE=pi-house-lights
+UNIT_PATH="/etc/systemd/system/$SERVICE.service"
 PORTS="${PI_HOUSE_LIGHTS_PORTS:-8090,80}"
 DATA="$REPO/data"
+RELEASES="$REPO/release"
 GOOD="$DATA/last-good-version"
+WAIT_S="${PI_HOUSE_LIGHTS_WAIT:-30}"
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 stop() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
-version() { git -C "$REPO" rev-parse --short HEAD 2>/dev/null || echo unknown; }
-go_back() {
+# The version being installed: the git commit, marked when the app's files differ from it.
+version() {
+  local v; v="$(git -C "$REPO" rev-parse --short=12 HEAD 2>/dev/null || echo local)"
+  git -C "$REPO" diff --quiet HEAD -- app 2>/dev/null || v="$v+changes"
+  echo "$v"
+}
+go_back_hint() {
   local last; last="$(cat "$GOOD" 2>/dev/null || true)"
-  if [ -n "$last" ] && [ "$last" != unknown ] && [ "$last" != "$(version)" ]; then
-    echo "To go back to the version that last worked ($last):"
+  if [ -n "$last" ] && [ "${last%+changes}" != "$last" ]; then return; fi
+  if [ -n "$last" ] && [ "$last" != local ] && [ "$last" != "$NEW" ]; then
+    echo "To install the version that last worked ($last) again:"
     echo "   cd \"$REPO\" && git checkout $last && bash setup/install.sh"
     echo "(Later, git checkout main && git pull gets the newest version again.)"
   fi
@@ -34,6 +47,7 @@ command -v systemctl >/dev/null || stop "systemd is needed (Raspberry Pi OS has 
 [ -f "$REPO/app/server/main.mjs" ] || stop "Run it from inside the pi-house-lights folder: cd ~/pi-house-lights && bash setup/install.sh"
 [[ "$PORTS" =~ ^[0-9]{1,5}(,[0-9]{1,5}){0,3}$ ]] || stop "PI_HOUSE_LIGHTS_PORTS must look like 8090 or 8090,80 (got \"$PORTS\")."
 FIRST="${PORTS%%,*}"
+NEW="$(version)"
 
 # ---------- 1. Node.js ----------
 node_ok() { command -v node >/dev/null && [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 20 ]; }
@@ -70,56 +84,111 @@ NODE="$(command -v node)"
 say "2. Checking the app (about 10 seconds)..."
 if ! (cd "$REPO" && "$NODE" --test app/test/ >"$REPO/setup/last-test.log" 2>&1); then
   systemctl is-active --quiet "$SERVICE" 2>/dev/null && echo "The app that was already running has not been touched and keeps running."
-  go_back
+  go_back_hint
   stop "Some tests failed, so nothing was changed. See setup/last-test.log, and please open an issue with it."
 fi
 echo "All tests passed."
 
-# ---------- 3. The service ----------
-say "3. Setting up the service (it starts the app at boot)..."
-mkdir -p "$DATA/app" "$DATA/backups"
-chmod 700 "$DATA"
-if [ -n "$(ls -A "$DATA/app" 2>/dev/null)" ]; then
-  COPY="$DATA/backups/before-update-$(date +%Y%m%d-%H%M%S)"
-  cp -a "$DATA/app" "$COPY"
-  echo "Your data is copied to data/backups/$(basename "$COPY")."
-  ls -1d "$DATA"/backups/before-update-* 2>/dev/null | head -n -5 | while read -r old; do rm -rf "$old"; done # keep the last 5
-fi
-UNIT="$(mktemp --suffix=.service)"
-"$NODE" "$REPO/setup/service.mjs" --repo "$REPO" --node "$NODE" --user "$(id -un)" --ports "$PORTS" >"$UNIT" || { rm -f "$UNIT"; stop "Could not make the service file (see the message above)."; }
+# ---------- 3. Ports, the new copy and its service file ----------
+say "3. Getting version $NEW ready..."
+main_pid() { systemctl show -p MainPID --value "$SERVICE" 2>/dev/null || echo 0; }
+# Who listens on a port: "free", "app" (this app's service) or "other".
+port_user() {
+  command -v ss >/dev/null || { echo free; return; }
+  local lines pid; lines="$(ss -ltnpH "sport = :$1" 2>/dev/null || true)"
+  [ -n "$lines" ] || { echo free; return; }
+  pid="$(main_pid)"
+  if [ "$pid" != 0 ] && grep -q "pid=$pid," <<<"$lines"; then echo app; else echo other; fi
+}
+for p in ${PORTS//,/ }; do
+  case "$(port_user "$p")" in
+    other)
+      [ "$p" = "$FIRST" ] && stop "Another program is using port $p, so nothing was changed. Choose another port: PI_HOUSE_LIGHTS_PORTS=8091,80 bash setup/install.sh"
+      echo "Note: another program is using port $p. The app will answer on the other ports." ;;
+  esac
+done
+mkdir -p "$DATA/app" "$DATA/backups" "$RELEASES"
+chmod 700 "$DATA" "$DATA/backups"
+NEXT="$RELEASES/next"
+rm -rf "$NEXT"; mkdir -p "$NEXT"
+cp -a "$REPO/app" "$NEXT/app"
+echo "$NEW" >"$NEXT/VERSION"
+chmod -R go-w,a+rX "$NEXT"
+UNIT="$(mktemp -d)"
+"$NODE" "$REPO/setup/service.mjs" --repo "$REPO" --node "$NODE" --user "$(id -un)" --ports "$PORTS" >"$UNIT/final" || { rm -rf "$UNIT" "$NEXT"; stop "Could not make the service file (see the message above). Nothing was changed."; }
 if command -v systemd-analyze >/dev/null; then
-  CHECK="$(dirname "$UNIT")/$SERVICE.service"; cp "$UNIT" "$CHECK"
-  systemd-analyze verify "$CHECK" 2>&1 | grep -F "$SERVICE.service" | grep -v "Unit has no" >&2 && { rm -f "$UNIT" "$CHECK"; stop "systemd found a problem with the service file (above). Nothing was changed."; }
-  rm -f "$CHECK"
+  # Checked with the new copy's path (release/current is still the old one); its exit code decides, and everything it says is shown.
+  "$NODE" "$REPO/setup/service.mjs" --repo "$REPO" --node "$NODE" --user "$(id -un)" --ports "$PORTS" --app "$NEXT/app" >"$UNIT/$SERVICE.service"
+  if ! OUT="$(systemd-analyze verify "$UNIT/$SERVICE.service" 2>&1)"; then
+    printf '%s\n' "$OUT" >&2; rm -rf "$UNIT" "$NEXT"
+    stop "systemd found a problem with the service file (above). Nothing was changed."
+  fi
+  grep -F "$SERVICE.service" <<<"$OUT" >&2 || true # warnings about this file, if any
 fi
-sudo install -m 644 "$UNIT" "/etc/systemd/system/$SERVICE.service"
-rm -f "$UNIT"
+echo "Ready."
+
+# ---------- 4. Switch, with a backup taken while the app is stopped ----------
+say "4. Switching to version $NEW..."
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BACKUP="$DATA/backups/before-update-$STAMP"
+OLD_VERSION="$(cat "$RELEASES/current/VERSION" 2>/dev/null || true)"
+HAD_UNIT=""; [ -f "$UNIT_PATH" ] && HAD_UNIT=1
+sudo systemctl stop "$SERVICE" 2>/dev/null || true
+mkdir -p "$BACKUP"
+[ -n "$(ls -A "$DATA/app" 2>/dev/null)" ] && cp -a "$DATA/app" "$BACKUP/app"
+[ -n "$HAD_UNIT" ] && cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"
+echo "Your data is copied to data/backups/$(basename "$BACKUP") (the app was stopped, so the copy is complete)."
+ls -1d "$DATA"/backups/before-update-* 2>/dev/null | head -n -5 | while read -r old; do rm -rf "$old"; done # keep the last 5
+rm -rf "$RELEASES/previous"
+[ -d "$RELEASES/current" ] && mv "$RELEASES/current" "$RELEASES/previous"
+mv "$NEXT" "$RELEASES/current"
+sudo install -m 644 "$UNIT/final" "$UNIT_PATH"
+rm -rf "$UNIT"
 sudo systemctl daemon-reload
 sudo systemctl enable "$SERVICE" >/dev/null 2>&1
-sudo systemctl restart "$SERVICE"
+sudo systemctl start "$SERVICE"
 
-# ---------- 4. Is it really answering? ----------
-say "4. Waiting for the app to answer..."
-answers() { "$NODE" -e 'fetch(process.argv[1], { signal: AbortSignal.timeout(3000) }).then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))' "http://127.0.0.1:$1/api/session"; }
-OK=""
-for _ in $(seq 1 30); do
-  if answers "$FIRST"; then OK=1; break; fi
-  systemctl is-failed --quiet "$SERVICE" && break
-  sleep 1
-done
-if [ -z "$OK" ]; then
-  echo "The app did not answer on port $FIRST. What it said:" >&2
-  journalctl -u "$SERVICE" -n 20 --no-pager >&2 || true
-  if command -v ss >/dev/null && ss -ltnH "sport = :$FIRST" 2>/dev/null | grep -q .; then
-    echo "Another program is using port $FIRST. Choose another: PI_HOUSE_LIGHTS_PORTS=8091,80 bash setup/install.sh" >&2
+# ---------- 5. Is it really this app, this version? ----------
+say "5. Waiting for the app to answer..."
+# Ready: systemd says the service is running, and the service's own process answers on the port as Pi House Lights, with this version.
+ready() { # port version
+  local pid; systemctl is-active --quiet "$SERVICE" || return 1
+  pid="$(main_pid)"; [ "$pid" != 0 ] || return 1
+  "$NODE" "$REPO/setup/ready.mjs" --port "$1" --pid "$pid" --version "$2" --quiet
+}
+wait_ready() { # version
+  for _ in $(seq 1 "$WAIT_S"); do
+    if ready "$FIRST" "$1"; then sleep 2; ready "$FIRST" "$1" && return 0; fi # and it stays up
+    sleep 1
+  done
+  return 1
+}
+if ! wait_ready "$NEW"; then
+  echo "The new version did not start properly. What it said:" >&2
+  journalctl -u "$SERVICE" -n 20 --no-pager >&2 2>/dev/null || true
+  "$NODE" "$REPO/setup/ready.mjs" --port "$FIRST" --version "$NEW" >&2 || true
+  if [ -d "$RELEASES/previous" ]; then
+    say "Going back to the version that worked before ($OLD_VERSION)..."
+    sudo systemctl stop "$SERVICE" || true
+    rm -rf "$RELEASES/failed"; mv "$RELEASES/current" "$RELEASES/failed"; mv "$RELEASES/previous" "$RELEASES/current"
+    if [ -n "$HAD_UNIT" ]; then sudo install -m 644 "$BACKUP/$SERVICE.service" "$UNIT_PATH"; fi
+    if [ -d "$BACKUP/app" ]; then rm -rf "$DATA/app"; cp -a "$BACKUP/app" "$DATA/app"; fi
+    sudo systemctl daemon-reload
+    sudo systemctl start "$SERVICE" || true
+    if wait_ready "$OLD_VERSION"; then
+      stop "Version $NEW did not work, so the app is back on version $OLD_VERSION, with your data as it was. The new copy is kept in release/failed."
+    fi
+    stop "Version $NEW did not work, and going back to $OLD_VERSION did not either. See: journalctl -u $SERVICE -n 50"
   fi
-  go_back
-  stop "The app is not working yet."
+  go_back_hint
+  stop "The app is not working yet. See: journalctl -u $SERVICE -n 50"
 fi
-version >"$GOOD"
+echo "$NEW" >"$GOOD"
 WORKS=()
-for p in ${PORTS//,/ }; do answers "$p" && WORKS+=("$p") || echo "(Port $p is not answering; the app still works on the others. See: journalctl -u $SERVICE -n 20)"; done
-say "Done. The app is running (version $(version))."
+for p in ${PORTS//,/ }; do
+  if ready "$p" "$NEW"; then WORKS+=("$p"); else echo "(Port $p is not answering as the app; it still works on the others. See: journalctl -u $SERVICE -n 20)"; fi
+done
+say "Done. The app is running (version $NEW)."
 echo "Open one of these on your phone or computer (same home network):"
 for p in "${WORKS[@]}"; do
   suffix=""; [ "$p" = 80 ] || suffix=":$p"
@@ -134,3 +203,4 @@ if [ -f "$CODE_FILE" ]; then
 fi
 echo
 echo "Then add your first light in Settings > Devices."
+echo "Phones on a VPN or another network cannot open it until you allow that network: node app/tools/networks.mjs"
