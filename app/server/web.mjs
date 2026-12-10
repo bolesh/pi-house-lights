@@ -18,7 +18,7 @@ const HEADERS = {
   "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Resource-Policy": "same-origin", "X-Robots-Tag": "noindex",
 };
-/** Any private address or this computer. On the Pi, main.mjs narrows this to its wired and Wi-Fi networks (network.mjs Home). */
+/** Any private address or this computer. On the Pi, main.mjs narrows this to the Pi's own networks (network.mjs homeCheck). */
 export const atHome = (ip) => isLoopback(ip) || isPrivate(ip);
 /** Only a home address or a one-word home name, so a website cannot point its own name at the Pi. */
 export const homeName = (host) => { const h = String(host ?? "").toLowerCase().replace(/:\d+$/, ""); return isIPv4(h) ? atHome(h) : /^[a-z0-9-]+(\.local)?$/.test(h); };
@@ -27,9 +27,8 @@ const fail = (message, status, code) => Object.assign(new Error(message), { stat
 const STATUS = { WAIT: 429, LOGIN: 401, EXISTS: 409, NONE: 409, OVERLAP: 409 };
 
 /** lights: the driver manager (its pretend ones can be told to stop answering). house(): the house drawing, as JSON text; example(): the example house, shown before login.
- *  devicesChanged(): after a light is added, changed or removed. allowed(ip): who may open the page.
- *  health: { app, version, pid }, answered on /api/health to this Pi itself only (the installer checks it is really this app that answers). */
-export function makeServer({ store, director, auth, outages, history = null, lights = null, kit = null, house = () => "{}", example = () => '{"views":[]}', allowed = atHome, health = null, findPlace = async () => [], devicesChanged = async () => {}, now = () => Date.now(), log = console.error }) {
+ *  devicesChanged(): after a light is added, changed or removed. allowed(ip): who may open the page. */
+export function makeServer({ store, director, auth, outages, history = null, lights = null, kit = null, house = () => "{}", example = () => '{"views":[]}', allowed = atHome, findPlace = async () => [], devicesChanged = async () => {}, now = () => Date.now(), log = console.error }) {
   const id = (v) => (typeof v === "string" ? v : undefined);
   const state = (rev) => ({ rev: store.rev, status: director.status(), test: kit?.status() ?? null, tests: kit?.results() ?? {}, ...(rev !== store.rev && { data: view() }) });
   function view() { const d = store.all(); return { devices: d.devices.map(forPage), themes: d.themes, trash: d.trash, groups: d.groups, playlists: d.playlists, schedules: d.schedules, nights: d.nights, settings: d.settings, holidays: d.holidays, special: d.special, categories: store.categories() }; }
@@ -108,7 +107,6 @@ export function makeServer({ store, director, auth, outages, history = null, lig
           res.writeHead(200, { ...HEADERS, "Content-Type": type + "; charset=utf-8", "Cache-Control": "no-cache" });
           return res.end(req.method === "HEAD" ? undefined : data);
         }
-        if (path === "/api/health") { if (!health || !isLoopback(req.socket.remoteAddress)) throw fail("Not found.", 404); return send(200, { ...health, ready: true }); }
         const token = tokenOf(req), loggedIn = auth.isLoggedIn(token);
         // Each visit renews the cookie, so a device in use stays logged in.
         // Your own house only after login; before that, the example house (the login screen draws it).

@@ -47,8 +47,6 @@ export const KINDS = {
         hint: "From the Tuya developer site (see docs/tuya-lights.md). It changes if the light is removed from the app and added again." },
       { key: "version", label: "Protocol Version", choices: { "3.3": "3.3", "3.4": "3.4", "3.5": "3.5" }, test: (v) => ["3.3", "3.4", "3.5"].includes(v),
         bad: "Choose the protocol version.", hint: "Shown next to the light by the Tuya developer site or by tinytuya's scan. Most lights from the last few years are 3.3 or 3.4." },
-      { key: "check", label: "Light Check", choices: { required: "Required (Recommended)", experimental: "Skip If It Does Not Answer (Experimental)" }, test: (v) => ["", "required", "experimental"].includes(v),
-        bad: "Choose how the light is checked.", hint: "Before sending commands, the app asks the light which settings it uses. Keep Required. Experimental is only for a light that never answers that question: see docs/tuya-lights.md first." },
     ],
   },
 };

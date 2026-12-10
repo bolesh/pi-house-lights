@@ -1,7 +1,5 @@
 // Makes the systemd service file for Pi House Lights. Used by install.sh; tested by app/test/install.test.mjs.
-//   node setup/service.mjs --repo <folder> --node <node path> --user <name> --ports 8090,80 [--app <code folder>]
-// The service runs the copy of the app the installer checked (<repo>/release/current/app), never the git folder itself: a "git pull" (or a
-// restart before the installer has run its tests) cannot start new, unchecked code. --app is only for checking the file before that copy is in place.
+//   node setup/service.mjs --repo <folder> --node <node path> --user <name> --ports 8090,80
 // Prints the file, or a plain message and exit code 1 when something given to it is not safe to put in the file.
 //
 // Every value is checked before it goes in: folder and program paths may only hold letters, numbers, spaces and . _ - + @ , : /
@@ -41,9 +39,8 @@ export function checkUser(u) {
 /** One argument for ExecStart: quoted, with systemd's special characters escaped (the checks above already keep them out). */
 const arg = (s) => '"' + String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%").replace(/\$/g, "$$$$") + '"';
 
-export function makeUnit({ repo, node, user, ports, app }) {
+export function makeUnit({ repo, node, user, ports }) {
   const r = checkPath(repo, "app folder"), n = checkPath(node, "Node.js path"), u = checkUser(user), p = checkPorts(ports);
-  const code = app == null ? r + "/release/current/app" : checkPath(app, "app code folder");
   const data = r + "/data";
   return `[Unit]
 Description=Pi House Lights
@@ -53,7 +50,7 @@ Wants=network-online.target
 [Service]
 User=${u}
 WorkingDirectory=${r.replace(/%/g, "%%")}
-ExecStart=${[n, code + "/server/main.mjs", "--data", data + "/app", "--host", "0.0.0.0", "--port", p.join(",")].map(arg).join(" ")}
+ExecStart=${[n, r + "/app/server/main.mjs", "--data", data + "/app", "--host", "0.0.0.0", "--port", p.join(",")].map(arg).join(" ")}
 Restart=always
 RestartSec=5
 # Lets the app also answer on port 80, so http://<name>.local works without :8090. Its only capability.
@@ -86,7 +83,7 @@ WantedBy=multi-user.target
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
-    const { values: o } = parseArgs({ options: { repo: { type: "string" }, node: { type: "string" }, user: { type: "string" }, ports: { type: "string" }, app: { type: "string" } } });
+    const { values: o } = parseArgs({ options: { repo: { type: "string" }, node: { type: "string" }, user: { type: "string" }, ports: { type: "string" } } });
     process.stdout.write(makeUnit(o));
   } catch (e) { console.error(e.message); process.exit(1); }
 }

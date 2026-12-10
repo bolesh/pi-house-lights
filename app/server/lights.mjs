@@ -5,10 +5,10 @@ import { makeDriver, oneColor } from "./drivers/index.mjs";
 import { pretendLight } from "./drivers/pretend.mjs";
 
 export class Lights {
-  #pretend; #open; #log; #made = new Map(); #net = null; #opening = null; #using = () => []; #timer = null; #home;
+  #pretend; #open; #log; #made = new Map(); #net = null; #opening = null; #using = () => []; #timer = null;
   /** pretend: every light is a pretend one, whatever its kind (for trying the app on a computer away from the lights).
-   *  openNetwork: opens the Govee finder (only when a Govee light is added). home: network.mjs Home (where lights may be). */
-  constructor({ pretend = false, openNetwork = null, log = () => {}, home = undefined } = {}) { this.#pretend = pretend; this.#open = openNetwork; this.#log = log; this.#home = home; }
+   *  openNetwork: opens the Govee finder (only when a Govee light is added). */
+  constructor({ pretend = false, openNetwork = null, log = () => {} } = {}) { this.#pretend = pretend; this.#open = openNetwork; this.#log = log; }
   /** Pretend lights by id, so the page can make one stop answering (a test of the alert). */
   get pretendOnes() { return Object.fromEntries([...this.#made].filter(([, m]) => m.driver.light).map(([id, m]) => [id, m.driver])); }
   #kind(d) { return this.#pretend ? "pretend" : d.driver; }
@@ -28,7 +28,7 @@ export class Lights {
       this.#made.get(d.id)?.driver.close?.();
       if (kind === "govee") try { await this.#network(); } catch (e) { this.#log("Network: " + e.message); }
       let driver;
-      try { driver = kind === "pretend" ? pretendFor(d) : makeDriver(d, { govee: () => this.#net?.finder ?? null, log: this.#log, home: this.#home }); }
+      try { driver = kind === "pretend" ? pretendFor(d) : makeDriver(d, { govee: () => this.#net?.finder ?? null, log: this.#log }); }
       catch (e) { this.#log(`${d.name}: ${e.message}`); driver = broken(e.message); }
       this.#made.set(d.id, { key, driver, device: kind === "govee" ? d.device : null });
     }

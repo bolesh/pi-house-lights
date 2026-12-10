@@ -2,11 +2,11 @@
 // Talks to the light directly on the home network (TCP port 6668), with no cloud, using its Device ID and Local Key.
 // Protocols 3.3, 3.4 and 3.5, following the open-source tinytuya project (https://github.com/jasonacox/tinytuya).
 // The whole strand shows one color (data points 20 power, 21 mode, 24 color: the common "v2" light set). Lights with other data points are
-// refused with a plain message (see PROFILE and docs/tuya-lights.md), and so are lights that do not answer the check (unless the owner chose to
-// try one anyway). Every reply is checked (markers, checksum or signature, return code, command, content) before a command counts as done.
+// refused with a plain message (see PROFILE and docs/tuya-lights.md). Every reply is checked (markers, checksum or signature, return code) before
+// a command counts as done.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:crypto";
 import { Socket } from "node:net";
-import { lightAddress, defaultHome } from "../network.mjs";
+import { lightAddress } from "../network.mjs";
 
 const PORT = 6668, WAIT_MS = 4000, HEARTBEAT_MS = 10000, IDLE_MS = 120000;
 export const CMD = { NEG_START: 3, NEG_RESP: 4, NEG_FINISH: 5, CONTROL: 7, STATUS: 8, HEARTBEAT: 9, DP_QUERY: 10, CONTROL_NEW: 13, DP_QUERY_NEW: 16 };
@@ -43,30 +43,20 @@ export function pack(v, key, seq, cmd, payload, iv = randomBytes(12), ret = null
   return Buffer.concat([head, body, sum, end]);
 }
 
-const MAX_LEN = 65536, PREFIXES = [Buffer.from([0, 0, 0x55, 0xaa]), Buffer.from([0, 0, 0x66, 0x99])];
-/** How many bytes at the end of buf could be the first part of a message's start marker (0-3), so they are kept for the next read. */
-function partialStart(buf) {
-  for (let k = Math.min(3, buf.length); k > 0; k--) if (PREFIXES.some((p) => buf.subarray(buf.length - k).equals(p.subarray(0, k)))) return k;
-  return 0;
-}
+const MAX_LEN = 65536;
 /** Takes whole messages off the front of buf. Returns { msgs: [{ seq, cmd, ret, payload, bad }], rest, junk }.
  *  Every message is checked before it is trusted: start and end markers, length, and its checksum (3.3: CRC32; 3.4: HMAC-SHA256; 3.5: the AES-GCM tag).
  *  A message that fails a check has bad set to the reason and payload null; it must never count as an answer.
- *  fromLight (the default): every message a light sends starts with a 4-byte return code (0 = done), in 3.5 inside the encrypted part.
- *  This follows tinytuya, whose reader always takes those 4 bytes as the return code, for every version (core/message_helper.py
- *  unpack_message, called with no_retcode=False). A message from the light without one is malformed (bad), not a reply without a code.
- *  fromLight false: the app's own messages (no return code), as the tests' pretend lights read them.
- *  junk: bytes skipped because no message could start there. Bytes at the end that could be the start of the next message are kept in rest. */
-export function unpack(v, key, buf, { fromLight = true } = {}) {
+ *  Messages from the light start with a 4-byte return code (0 = done); ret is that code (null when there is none, as in the app's own messages),
+ *  found the way tinytuya does: 4 bytes whose first three are zero. payload is what follows, decrypted.
+ *  junk: bytes skipped because no message could start there. */
+export function unpack(v, key, buf) {
   const msgs = []; let junk = 0;
   const skip = (n) => { junk += n; buf = buf.subarray(n); };
   for (;;) {
-    if (buf.length < 4) { const k = partialStart(buf); if (k < buf.length) skip(buf.length - k); break; }
+    if (buf.length < 4) break;
     const pre = buf.readUInt32BE(0);
-    if (pre !== P55 && pre !== P66) { // lost our place: skip to the next possible start, keeping a start marker cut off at the end
-      const next = PREFIXES.map((p) => buf.indexOf(p, 1)).filter((x) => x > 0).sort((x, y) => x - y)[0];
-      skip(next ?? buf.length - partialStart(buf)); continue;
-    }
+    if (pre !== P55 && pre !== P66) { const a = buf.indexOf(Buffer.from([0, 0, 0x55, 0xaa]), 1), b = buf.indexOf(Buffer.from([0, 0, 0x66, 0x99]), 1), i = [a, b].filter((x) => x > 0).sort((x, y) => x - y)[0]; skip(i ?? buf.length); continue; } // lost our place: skip to the next possible start
     const six = pre === P66, hl = six ? 18 : 16, tail = six ? 20 : v === "3.4" ? 36 : 8; // what follows the data: tag + end, HMAC + end, or CRC + end
     if (buf.length < hl) break;
     const len = buf.readUInt32BE(hl - 4), total = hl + len;
@@ -78,31 +68,28 @@ export function unpack(v, key, buf, { fromLight = true } = {}) {
     const out = { seq, cmd, ret: null, payload: null, bad: null };
     msgs.push(out);
     if (six !== (v === "3.5")) { out.bad = "a " + (six ? "3.5" : "3.3 / 3.4") + " message, but the light is set to " + v; continue; }
-    const takeRet = (body) => {
-      if (!fromLight) return body;
-      if (body.length < 4 || (body.readUInt32BE(0) & 0xffffff00) !== 0) throw new Error("it has no return code (malformed)");
-      out.ret = body.readUInt32BE(0); return body.subarray(4);
-    };
     try {
       let body;
       if (six) {
         const iv = m.subarray(18, 30), tag = m.subarray(total - 20, total - 4), d = createDecipheriv("aes-128-gcm", key, iv);
         d.setAAD(m.subarray(4, 18)); d.setAuthTag(tag);
-        body = takeRet(Buffer.concat([d.update(m.subarray(30, total - 20)), d.final()]));
+        body = Buffer.concat([d.update(m.subarray(30, total - 20)), d.final()]);
+        if (body.length >= 4 && (body.readUInt32BE(0) & 0xffffff00) === 0) { out.ret = body.readUInt32BE(0); body = body.subarray(4); }
         if (body.subarray(0, 3).toString() === "3.5" && body.length >= 15) body = body.subarray(15);
         out.payload = body;
       } else {
         const sumAt = total - tail;
         if (v === "3.4") { if (!hmac(key, m.subarray(0, sumAt)).equals(m.subarray(sumAt, total - 4))) throw new Error("its signature does not match (wrong key?)"); }
         else if (crc32(m.subarray(0, sumAt)) !== m.readUInt32BE(sumAt)) throw new Error("its checksum does not match (damaged)");
-        body = takeRet(m.subarray(16, sumAt));
+        body = m.subarray(16, sumAt);
+        if (body.length >= 4 && (body.readUInt32BE(0) & 0xffffff00) === 0) { out.ret = body.readUInt32BE(0); body = body.subarray(4); } // the light's return code
         if (body.subarray(0, 3).toString() === v && body.length > 15) body = body.subarray(15);
         if (body.length && body.length % 16 === 0) body = unecb(key, body);
-        else if (body.length && (!fromLight || out.ret === 0) && v !== "3.4") throw new Error("it is not encrypted as expected (wrong key?)"); // only an error text may come unencrypted
+        else if (body.length && out.ret === 0 && v !== "3.4") throw new Error("it is not encrypted as expected (wrong key?)"); // only an error text may come unencrypted
         if (body.subarray(0, 3).toString() === v && body.length > 15) body = body.subarray(15);
         out.payload = body;
       }
-    } catch (e) { out.payload = null; out.ret = null; out.bad = /\(/.test(e?.message) ? e.message : "it could not be decrypted (wrong key or version?)"; }
+    } catch (e) { out.payload = null; out.bad = /\(/.test(e?.message) ? e.message : "it could not be decrypted (wrong key or version?)"; }
   }
   return { msgs, rest: buf, junk };
 }
@@ -119,60 +106,22 @@ export function colorData([r, g, b], level) {
 
 // ---------- The light ----------
 const MAX_BUF = 256 * 1024, MAX_WAITS = 16;
+const ANSWERS = { [CMD.CONTROL]: [CMD.CONTROL, CMD.CONTROL_NEW, CMD.STATUS], [CMD.CONTROL_NEW]: [CMD.CONTROL, CMD.CONTROL_NEW, CMD.STATUS], [CMD.DP_QUERY]: [CMD.DP_QUERY, CMD.DP_QUERY_NEW, CMD.STATUS], [CMD.DP_QUERY_NEW]: [CMD.DP_QUERY, CMD.DP_QUERY_NEW, CMD.STATUS] };
 const KEY_HELP = "Check the Local Key and the protocol version.";
-/** The data points this driver uses, and what each must hold: 20 power (true / false), 21 mode (text, like "colour"),
- *  24 color (12 hex digits: hue, saturation, value). Tuya's common "v2" light layout. */
-export const PROFILE = { 20: "boolean", 21: "string", 24: "hsv" };
-/** What a light's data points say about it: { fits: true } or { fits: false, why }. dps: the light's answer to a status question. */
-export function checkDps(dps) {
-  const missing = Object.keys(PROFILE).filter((k) => !(k in dps));
-  if (missing.length) return { fits: false, why: `it has no data point ${missing.join(", ")} (its data points are ${Object.keys(dps).slice(0, 12).join(", ") || "none"})` };
-  const wrong = Object.entries(PROFILE).filter(([k, type]) => (type === "hsv" ? !(typeof dps[k] === "string" && /^[0-9a-f]{12}$/i.test(dps[k])) : typeof dps[k] !== type));
-  if (wrong.length) return { fits: false, why: `its data point${wrong.length > 1 ? "s" : ""} ${wrong.map(([k]) => `${k} (${JSON.stringify(dps[k]).slice(0, 20)})`).join(", ")} ${wrong.length > 1 ? "hold" : "holds"} something else than this driver sends` };
-  return { fits: true };
-}
-const dpsOf = (j) => { const d = j?.dps ?? j?.data?.dps; return d && typeof d === "object" && !Array.isArray(d) ? d : null; };
-const text = (p) => p?.toString("utf8").replace(/[^\x20-\x7e]/g, "").slice(0, 80) ?? "";
-const jsonOf = (p) => { try { const j = JSON.parse(p.toString("utf8")); return j && typeof j === "object" && !Array.isArray(j) ? j : null; } catch { return null; } };
-
-/** How each kind of reply is judged. A reply only counts when its integrity checks pass (unpack), its return code is 0, it is of the same
- *  command, and its content fits: (m) => { value } (done), null (keep waiting: more is coming), or it throws (failed).
- *  Control: an empty reply is the light's acknowledgement (tinytuya counts the "null ack" as done); any other reply must be a JSON object, and
- *  data points it reports must match what was set. Anything else (an error text such as "data unvalid") is a failure.
- *  Query: the answer must be a JSON object with data points; an empty acknowledgement first is allowed (the real answer follows), never the answer. */
-const judge = {
-  control: (sent) => (m) => {
-    if (!m.payload.length) return { value: null };
-    const j = jsonOf(m.payload);
-    if (!j) throw new Error(`The light refused the command (${text(m.payload) || "an unreadable reply"}).`);
-    const d = dpsOf(j);
-    for (const k of ["20", "21"]) if (d && k in d && k in sent && d[k] !== sent[k]) throw new Error(`The light reported ${k === "20" ? "power" : "mode"} ${JSON.stringify(d[k])} after being sent ${JSON.stringify(sent[k])}.`);
-    return { value: d };
-  },
-  query: () => (m) => {
-    if (!m.payload.length) return null;
-    const j = jsonOf(m.payload);
-    if (!j) throw new Error(/data unvalid/.test(text(m.payload)) ? "The light does not answer status questions the usual way (tinytuya calls it a \"device22\" light), so the app cannot check it. See docs/tuya-lights.md." : `The light's answer could not be read (${text(m.payload) || "not JSON"}).`);
-    const d = dpsOf(j);
-    if (!d) throw new Error("The light's answer had no data points.");
-    return { value: d };
-  },
-};
+/** The data points this driver uses: 20 power, 21 mode, 24 color (Tuya's common "v2" light layout). */
+export const PROFILE = ["20", "21", "24"];
 
 export class TuyaLight {
-  #o; #sock = null; #pending = null; #gen = 0; #buf = Buffer.alloc(0); #seq = 0; #key = null; #waits = []; #negotiate = null; #connecting = null; #beat = null; #used = 0; #ip = null;
-  #level = 100; #color = null; #sent = null; #dark = null; #profile = null;
-  /** { id, host, key (Local Key), version "3.3" | "3.4" | "3.5", log, home (network.mjs Home), unverified (see #checkProfile);
-   *  for tests: connect(host, port), address(host) (checks the light is at home), waitMs } */
-  constructor(o) {
-    this.#o = { connect: (h, p) => new Socket().connect(p, h), address: (h) => lightAddress(h, o.home ? { home: o.home } : {}), log: () => {}, waitMs: WAIT_MS, unverified: false, ...o };
-  }
+  #o; #sock = null; #pending = null; #gen = 0; #buf = Buffer.alloc(0); #seq = 0; #key = null; #waits = new Map(); #negotiate = null; #connecting = null; #beat = null; #used = 0;
+  #level = 100; #color = null; #sent = null; #dark = false; #profile = null;
+  /** { id, host, key (Local Key), version "3.3" | "3.4" | "3.5", log; for tests: connect(host, port), address(host) (checks the light is at home), waitMs } */
+  constructor(o) { this.#o = { connect: (h, p) => new Socket().connect(p, h), address: (h) => lightAddress(h), log: () => {}, waitMs: WAIT_MS, ...o }; }
   get #v() { return this.#o.version; }
   #localKey() { return Buffer.from(this.#o.key, "latin1"); }
 
   /** One connection at a time. Each connection has its own number (gen): events from an older one are ignored, so it cannot close a newer one. */
   async #open() {
-    if (this.#sock && this.#key) { (this.#o.home ?? defaultHome()).checkLight(this.#ip, this.#o.host); return; } // still allowed: the home networks may have changed
+    if (this.#sock && this.#key) return;
     this.#connecting ??= this.#connect().finally(() => { this.#connecting = null; });
     return this.#connecting;
   }
@@ -187,14 +136,14 @@ export class TuyaLight {
         s.once("close", () => { clearTimeout(t); no(new Error("not responding")); });
       });
       if (gen !== this.#gen) throw new Error("closed");
-      this.#pending = null; this.#sock = s; this.#ip = ip; this.#buf = Buffer.alloc(0); this.#key = this.#v === "3.3" ? this.#localKey() : null;
+      this.#pending = null; this.#sock = s; this.#buf = Buffer.alloc(0); this.#key = this.#v === "3.3" ? this.#localKey() : null;
       s.on("data", (d) => { if (this.#sock === s) this.#read(d); });
       s.on("error", () => {}); s.on("close", () => { if (this.#sock === s) this.#drop(new Error("not responding")); });
       s.setNoDelay?.(true);
       if (!this.#key) await this.#agree();
       if (gen !== this.#gen) throw new Error("closed");
       clearInterval(this.#beat);
-      this.#beat = setInterval(() => { if (Date.now() - this.#used > IDLE_MS) return this.close(); this.#send(CMD.HEARTBEAT, Buffer.from("{}"), null).catch(() => {}); }, HEARTBEAT_MS);
+      this.#beat = setInterval(() => { if (Date.now() - this.#used > IDLE_MS) return this.close(); this.#send(CMD.HEARTBEAT, Buffer.from("{}"), false).catch(() => {}); }, HEARTBEAT_MS);
       this.#beat.unref?.();
     } catch (e) {
       if (gen === this.#gen) this.#drop(e); else s.destroy();
@@ -218,10 +167,6 @@ export class TuyaLight {
     if (this.#v === "3.4") this.#key = ecb(lk, mix, false);
     else { const c = createCipheriv("aes-128-gcm", lk, mine.subarray(0, 12)); this.#key = Buffer.concat([c.update(mix), c.final()]).subarray(0, 16); }
   }
-  /** The wait a message answers. 3.3 / 3.4: the same sequence number and command. 3.5 lights number their replies with their own counter, not the
-   *  command's (tinytuya: "v3.5 devices respond with a global incrementing seqno, not the sent seqno"), so there the oldest wait for that
-   *  command is answered. The light's own news (status pushes, command 8) never answers anything. */
-  #waitFor(m) { return this.#waits.find((w) => w.cmd === m.cmd && (this.#v === "3.5" || w.seq === m.seq)) ?? null; }
   #read(d) {
     if (this.#buf.length + d.length > MAX_BUF) return this.#drop(new Error("not responding (the light sent too much)"));
     const key = this.#key ?? this.#localKey(), { msgs, rest } = unpack(this.#v, key, Buffer.concat([this.#buf, d]));
@@ -229,67 +174,49 @@ export class TuyaLight {
     for (const m of msgs) {
       if (m.cmd === CMD.NEG_RESP && this.#negotiate) {
         const n = this.#negotiate; this.#negotiate = null;
-        if (m.bad || m.ret !== 0) n.no(new Error("The light did not accept the Local Key. " + KEY_HELP)); else n.ok(m.payload);
+        if (m.bad || (m.ret !== null && m.ret !== 0)) n.no(new Error("The light did not accept the Local Key. " + KEY_HELP)); else n.ok(m.payload);
         continue;
       }
-      const w = this.#waitFor(m);
-      if (!w) continue; // the light's own news, or a reply to something no longer waited for
-      if (m.bad) { w.no(new Error("The light's reply could not be trusted: " + m.bad + ". " + KEY_HELP)); continue; }
-      if (m.ret !== 0) { const why = text(m.payload); w.no(new Error(`The light refused the command (code ${m.ret}${why ? ": " + why : ""}). ` + KEY_HELP)); continue; }
-      let r; try { r = w.judge(m); } catch (e) { w.no(e); continue; }
-      if (r) w.ok(r.value);
+      const w = this.#waits.get(m.seq); if (!w) continue; // the light's own news, or a reply to something no longer waited for
+      if (m.bad) { this.#waits.delete(m.seq); w.no(new Error("The light's reply could not be trusted: " + m.bad + ". " + KEY_HELP)); continue; }
+      if (m.ret !== null && m.ret !== 0) { const why = m.payload?.toString("utf8").replace(/[^\x20-\x7e]/g, "").slice(0, 80); this.#waits.delete(m.seq); w.no(new Error(`The light refused the command (code ${m.ret}${why ? ": " + why : ""}). ` + KEY_HELP)); continue; }
+      if (!w.cmds.includes(m.cmd)) continue; // not an answer to what was asked: keep waiting (it times out if no real answer comes)
+      this.#waits.delete(m.seq); w.ok(m);
     }
   }
   #write(b) { if (!this.#sock) throw new Error("not responding"); this.#sock.write(b); }
-  /** Ends the connection (or the one being made): every wait and timer goes with it. What the app knew about the light is forgotten too
-   *  (its data points, whether it is dark, the last color), since the light may have restarted: the next command checks and sends again. */
+  /** Ends the connection (or the one being made): every wait and timer goes with it. */
   #drop(e) {
     this.#gen++;
     clearInterval(this.#beat); this.#beat = null;
     this.#pending?.destroy(); this.#pending = null;
-    this.#sock?.destroy(); this.#sock = null; this.#key = null; this.#ip = null; this.#buf = Buffer.alloc(0);
-    this.#sent = null; this.#dark = null; this.#profile = null;
+    this.#sock?.destroy(); this.#sock = null; this.#key = null; this.#sent = null; this.#buf = Buffer.alloc(0);
     const n = this.#negotiate; this.#negotiate = null; n?.no(e);
-    const waits = this.#waits; this.#waits = []; for (const w of waits) w.no(e);
+    for (const w of this.#waits.values()) w.no(e); this.#waits.clear();
   }
-  /** Sends one command. judge: how its reply is judged (null: no reply expected). Resolves with the judged value. */
-  async #send(cmd, payload, judgeFn) {
+  async #send(cmd, payload, wait = true) {
     if (!this.#sock) throw new Error("not responding");
-    if (judgeFn && this.#waits.length >= MAX_WAITS) throw new Error("not responding (too many commands waiting)");
-    const seq = ++this.#seq;
-    const got = judgeFn ? new Promise((ok, no) => {
-      const w = { seq, cmd, judge: judgeFn };
-      const done = () => { clearTimeout(t); this.#waits = this.#waits.filter((x) => x !== w); };
-      const t = setTimeout(() => { done(); no(new Error("not responding")); }, this.#o.waitMs);
-      w.ok = (v) => { done(); ok(v); }; w.no = (e) => { done(); no(e); };
-      this.#waits.push(w);
-    }) : null;
+    if (wait && this.#waits.size >= MAX_WAITS) throw new Error("not responding (too many commands waiting)");
+    const seq = ++this.#seq, got = wait ? new Promise((ok, no) => { const t = setTimeout(() => { this.#waits.delete(seq); no(new Error("not responding")); }, this.#o.waitMs); this.#waits.set(seq, { cmds: ANSWERS[cmd] ?? [cmd], ok: (m) => { clearTimeout(t); ok(m); }, no: (e) => { clearTimeout(t); no(e); } }); }) : null;
     this.#write(pack(this.#v, this.#key, seq, cmd, payload));
     return got;
   }
-  /** Asks the light for its data points. Returns them ({ "20": true, ... }). */
+  /** Asks the light for its data points. Returns them ({ "20": true, ... }), or null when the answer has none. */
   async #query() {
     const t = Math.floor(Date.now() / 1000), id = this.#o.id;
-    return this.#send(this.#v === "3.3" ? CMD.DP_QUERY : CMD.DP_QUERY_NEW, Buffer.from(JSON.stringify({ gwId: id, devId: id, uid: id, t: String(t) })), judge.query());
+    const m = await this.#send(this.#v === "3.3" ? CMD.DP_QUERY : CMD.DP_QUERY_NEW, Buffer.from(JSON.stringify({ gwId: id, devId: id, uid: id, t: String(t) })));
+    try { const j = JSON.parse(m.payload.toString("utf8")), dps = j.dps ?? j.data?.dps; return dps && typeof dps === "object" ? dps : null; } catch { return null; }
   }
-  /** Once per connection: does the light use the data points this driver sends, with the right kinds of values? Three outcomes:
-   *  compatible (driven), incompatible (refused, nothing sent) and unknown (no usable answer: refused too, nothing sent).
-   *  unverified: the owner deliberately chose to try a light that cannot be checked (docs/tuya-lights.md, "Lights That Cannot Be Checked").
-   *  Then an unknown light is driven anyway, with a note in the log; an incompatible one never is. */
+  /** Once per light: does it use the data points this driver sends? A light that answers with others is not driven (nothing is sent to it). */
   async #checkProfile() {
-    if (this.#profile === "ok" || this.#profile === "tried") return;
-    let dps = null, why = null;
-    try { dps = await this.#query(); } catch (e) { if (/^closed$/.test(e.message)) throw e; why = e.message; }
-    if (dps) {
-      const c = checkDps(dps);
-      if (!c.fits) throw new Error(`This light is not one the app can drive yet: ${c.why}. Tuya's common light set (20 power, 21 mode, 24 color) is needed. See docs/tuya-lights.md.`);
-      this.#profile = "ok"; return;
+    if (this.#profile) return;
+    let dps = null; try { dps = await this.#query(); } catch (e) { if (!/^not responding$/.test(e.message)) throw e; }
+    if (dps && Object.keys(dps).length && !("20" in dps && "24" in dps)) {
+      throw new Error(`This light uses other data points (${Object.keys(dps).slice(0, 12).join(", ")}), not Tuya's common light set (20, 21, 24), so the app cannot drive it yet. See docs/tuya-lights.md.`);
     }
-    if (!this.#sock) throw new Error(why ?? "not responding");
-    if (this.#o.unverified) { this.#profile = "tried"; this.#o.log(`Tuya light ${this.#o.host}: its data points could not be checked (${why}); driving it anyway, as chosen (experimental).`); return; }
-    throw new Error(`The light did not say which settings it uses (${why === "not responding" ? "no answer to the status question" : why}), so the app does not send it commands. See docs/tuya-lights.md, "Lights That Cannot Be Checked".`);
+    this.#profile = dps ? "ok" : "unknown"; // no answer to the question: some lights do not answer it, so carry on
   }
-  /** Set data points, like { 20: true }. Resolves only after the light's own acknowledgement. */
+  /** Set data points, like { 20: true }. */
   async #set(dps) {
     this.#used = Date.now();
     await this.#open();
@@ -297,24 +224,23 @@ export class TuyaLight {
       await this.#checkProfile();
       const t = Math.floor(Date.now() / 1000), id = this.#o.id;
       const body = this.#v === "3.3" ? { devId: id, uid: id, t: String(t), dps } : { protocol: 5, t, data: { dps } };
-      await this.#send(this.#v === "3.3" ? CMD.CONTROL : CMD.CONTROL_NEW, Buffer.from(JSON.stringify(body)), judge.control(Object.fromEntries(Object.entries(dps).map(([k, v]) => [String(k), v]))));
+      await this.#send(this.#v === "3.3" ? CMD.CONTROL : CMD.CONTROL_NEW, Buffer.from(JSON.stringify(body)));
     } catch (e) { this.#drop(e); throw e; }
   }
-  async setPower(on) { await this.#set({ 20: !!on }); this.#sent = null; this.#dark = !on; }
+  async setPower(on) { await this.#set({ 20: !!on }); this.#sent = null; this.#dark = false; }
   async setBrightness(v) { this.#level = Math.min(100, Math.max(1, v)); if (this.#color) await this.setColor(this.#color); }
-  /** One color for the whole strand. Sent only when it changes. Black switches the light off (Tuya's dimmest color is still lit), and the next
-   *  color switches it back on. After a new connection the app does not know whether the light is on, so it says so again. */
+  /** One color for the whole strand. Sent only when it changes. Black switches the light off (Tuya's dimmest color is still lit), and the next color switches it back on. */
   async setColor(c) {
     this.#color = c;
-    if (Math.max(...c) === 0) { if (this.#dark !== true) { await this.#set({ 20: false }); this.#dark = true; this.#sent = null; } return; }
+    if (Math.max(...c) === 0) { if (!this.#dark) { await this.#set({ 20: false }); this.#dark = true; this.#sent = null; } return; }
     const data = colorData(c, this.#level);
-    if (data === this.#sent && this.#dark === false) return;
-    await this.#set(this.#dark !== false ? { 20: true, 21: "colour", 24: data } : { 21: "colour", 24: data });
+    if (data === this.#sent && !this.#dark) return;
+    await this.#set(this.#dark ? { 20: true, 21: "colour", 24: data } : { 21: "colour", 24: data });
     this.#dark = false; this.#sent = data;
   }
-  /** What the light reports: { on }, or null when it does not answer, or not with a true / false power setting. A question, never a command. */
+  /** What the light reports: { on }, or null when it does not answer. A question, not a command: it never changes the light. */
   async status() {
-    try { this.#used = Date.now(); await this.#open(); const dps = await this.#query(); return typeof dps["20"] === "boolean" ? { on: dps["20"] } : null; }
+    try { this.#used = Date.now(); await this.#open(); const dps = await this.#query(); return dps && "20" in dps ? { on: dps["20"] === true } : null; }
     catch { return null; }
   }
   close() { this.#drop(new Error("closed")); }
