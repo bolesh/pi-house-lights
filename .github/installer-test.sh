@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# The installer, for real, on a Linux machine with systemd (GitHub Actions; see workflows/test.yml).
+# It installs, updates, breaks and removes the pi-house-lights service: never run it on a Pi you use.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+SERVICE=pi-house-lights
+pass() { printf '\033[32mPASS\033[0m %s\n' "$*"; }
+fail() { printf '\033[31mFAIL\033[0m %s\n' "$*"; journalctl -u "$SERVICE" -n 30 --no-pager || true; exit 1; }
+health() { curl -fsS "http://127.0.0.1:$1/api/health"; }
+field() { node -e 'let s="";process.stdin.on("data",(d)=>{s+=d;}).on("end",()=>console.log(JSON.parse(s)[process.argv[1]]))' "$1"; }
+short() { git rev-parse --short=12 HEAD; }
+git config user.email ci@example.invalid
+git config user.name CI
+IMPOSTOR="$(mktemp -d)/impostor.mjs"
+# Not the app: answers everything with 200, even /api/session, and even pretends to be the app on /api/health.
+cat >"$IMPOSTOR" <<'JS'
+import { createServer } from "node:http";
+createServer((q, r) => { r.writeHead(200, { "Content-Type": "application/json" }); r.end(JSON.stringify({ app: "pi-house-lights", ready: true, pid: 1, version: process.argv[3], hasPassword: false, loggedIn: false })); }).listen(+process.argv[2], "0.0.0.0");
+JS
+
+echo "== 1. The required port is taken by another program"
+node "$IMPOSTOR" 8090 "$(short)" & IMP=$!
+sleep 1
+if PI_HOUSE_LIGHTS_PORTS=8090 bash setup/install.sh >/tmp/out1.txt 2>&1; then cat /tmp/out1.txt; fail "installed although port 8090 was taken"; fi
+cat /tmp/out1.txt
+grep -q "Another program is using port 8090" /tmp/out1.txt || fail "no message about the port"
+[ ! -f "/etc/systemd/system/$SERVICE.service" ] || fail "the service file was written anyway"
+kill "$IMP"; wait "$IMP" 2>/dev/null || true
+pass "a taken port stops the install before anything changes"
+
+echo "== 2. A fresh install (ports 8090, 80 and 8092); another program on 8092 is not taken for the app"
+node "$IMPOSTOR" 8092 "$(short)" & IMP=$!
+sleep 1
+PI_HOUSE_LIGHTS_PORTS=8090,80,8092 bash setup/install.sh | tee /tmp/out2.txt
+V1="$(short)"
+[ "$(cat data/last-good-version)" = "$V1" ] || fail "last-good-version is not $V1"
+grep -q "Port 8092 is not answering as the app" /tmp/out2.txt || fail "the program on 8092 was taken for the app"
+[ "$(health 8090 | field version)" = "$V1" ] || fail "port 8090 does not run $V1"
+[ "$(health 80 | field version)" = "$V1" ] || fail "port 80 does not run $V1"
+[ "$(health 8090 | field pid)" = "$(systemctl show -p MainPID --value "$SERVICE")" ] || fail "port 8090 is not the service's own process"
+kill "$IMP"; wait "$IMP" 2>/dev/null || true
+IP="$(hostname -I | awk '{print $1}')"
+CODE="$(curl -s -o /dev/null -w '%{http_code}' "http://$IP:8090/api/health")"
+[ "$CODE" = 404 ] || fail "/api/health answered $CODE to another computer (only this one may ask)"
+[ "$(curl -s -o /dev/null -w '%{http_code}' "http://$IP:8090/")" = 200 ] || fail "the page does not open from this machine's own network"
+pass "installed; ready means the service's own process, this version"
+
+echo "== 3. Permissions"
+[ "$(stat -c %a data)" = 700 ] || fail "data is $(stat -c %a data), not 700"
+[ "$(stat -c %a data/backups)" = 700 ] || fail "data/backups is not 700"
+[ "$(stat -c %a data/app/setup-code.txt)" = 600 ] || fail "setup-code.txt is not 600"
+for f in data/app/*; do [ "$(( 0$(stat -c %a "$f") & 077 ))" = 0 ] || fail "$f can be read by others ($(stat -c %a "$f"))"; done
+[ "$(stat -c '%a %U' "/etc/systemd/system/$SERVICE.service")" = "644 root" ] || fail "service file permissions"
+pass "data only for its owner; service file root-owned"
+
+echo "== 4. New code in the folder (git pull) is not run until it is installed"
+printf '\nthrow new Error("unchecked code (CI)");\n' >>app/server/main.mjs
+sudo systemctl restart "$SERVICE"; sleep 3
+node setup/ready.mjs --port 8090 --version "$V1" || fail "a restart ran code the installer had not checked"
+git checkout -- app/server/main.mjs
+pass "the service runs the checked copy"
+
+echo "== 5. A good update keeps a backup and the copy that worked before"
+printf '\n// CI: a harmless change\n' >>app/server/places.mjs
+git commit -qam "CI: harmless update"
+V2="$(short)"
+bash setup/install.sh | tee /tmp/out5.txt
+[ "$(cat data/last-good-version)" = "$V2" ] || fail "last-good-version is not $V2"
+[ "$(cat release/previous/VERSION)" = "$V1" ] || fail "release/previous is not $V1"
+B="$(ls -1d data/backups/before-update-* | tail -1)"
+[ -d "$B/app" ] && [ -f "$B/$SERVICE.service" ] || fail "the backup lacks the data or the old service file"
+grep -q "8092" "$B/$SERVICE.service" || fail "the backed-up service file is not the old one"
+pass "updated to $V2"
+
+echo "== 6. An update that does not start goes back by itself"
+echo "kept" >data/app/ci-marker.txt
+printf '\nthrow new Error("broken on purpose (CI)");\n' >>app/server/main.mjs
+git commit -qam "CI: broken update"
+V3="$(short)"
+if PI_HOUSE_LIGHTS_WAIT=15 bash setup/install.sh >/tmp/out6.txt 2>&1; then cat /tmp/out6.txt; fail "a broken update was reported as working"; fi
+cat /tmp/out6.txt
+grep -q "back on version $V2" /tmp/out6.txt || fail "no message about going back"
+[ "$(cat data/last-good-version)" = "$V2" ] || fail "last-good-version changed to $(cat data/last-good-version)"
+[ "$(health 8090 | field version)" = "$V2" ] || fail "the app is not back on $V2"
+[ "$(cat release/failed/VERSION)" = "$V3" ] || fail "the failed copy is not kept"
+[ -f data/app/ci-marker.txt ] || fail "data was not restored from the backup"
+! grep -qiE "local ?key|hash" /tmp/out6.txt || fail "the output mentions secrets"
+pass "back on $V2 by itself"
+
+echo "== 7. Uninstall"
+bash setup/uninstall.sh
+! systemctl is-active --quiet "$SERVICE" || fail "still running"
+[ ! -d release ] || fail "release/ left behind"
+[ -f data/app/ci-marker.txt ] || fail "uninstall removed data"
+pass "removed; data kept"
+echo "All installer checks passed."

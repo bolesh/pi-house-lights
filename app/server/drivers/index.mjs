@@ -5,12 +5,12 @@ import { Strand } from "./govee.mjs";
 import { Wled } from "./wled.mjs";
 import { TuyaLight } from "./tuya.mjs";
 
-/** How to make each kind's driver. d: the saved light ({ id, driver, bulbs, ...its fields }). ctx: { govee() (the Govee finder, or null), log }. */
+/** How to make each kind's driver. d: the saved light ({ id, driver, bulbs, ...its fields }). ctx: { govee() (the Govee finder, or null), log, home (network.mjs Home: where lights may be) }. */
 export const MAKERS = {
   pretend: () => pretendLight({ keep: false }),
   govee: (d, ctx) => new Strand((c, x) => { const f = ctx.govee(); if (!f) throw new Error("not responding"); return f.command(d.id, c, x); }, { bulbs: d.bulbs, points: d.bulbs, exact: true, status: async () => ctx.govee()?.status(d.id) ?? null }),
-  wled: (d) => new Wled(d.host, { bulbs: d.bulbs }),
-  tuya: (d, ctx) => new TuyaLight({ id: d.device, host: d.host, key: d.key, version: d.version, log: ctx.log }),
+  wled: (d, ctx) => new Wled(d.host, { bulbs: d.bulbs, home: ctx.home }),
+  tuya: (d, ctx) => new TuyaLight({ id: d.device, host: d.host, key: d.key, version: d.version, log: ctx.log, home: ctx.home, unverified: d.check === "experimental" }),
 };
 
 /** The driver for one saved light. Lights that show one color at a time are wrapped so they can play any theme. */

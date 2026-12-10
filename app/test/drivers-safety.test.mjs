@@ -10,6 +10,8 @@ import * as E from "../shared/engine.js";
 import { Wled, readCapped } from "../server/drivers/wled.mjs";
 import { TuyaLight, unpack, crc32, CMD } from "../server/drivers/tuya.mjs";
 import { Player } from "../server/player.mjs";
+import { testHome } from "./fixtures/home.mjs";
+import { fakeWled, reply } from "./fixtures/wled.mjs";
 
 const LK = "a1b2c3d4e5f6g7h8", KEY = Buffer.from(LK, "latin1"), ID = "bf1234567890abcdefgh", IP = "192.168.50.60";
 const u32 = (n) => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; };
@@ -89,7 +91,7 @@ function light33(answer) {
     const s = new EventEmitter(); socks.push(s); s.destroyed = false;
     let buf = Buffer.alloc(0);
     s.write = (b) => {
-      const r = unpack("3.3", KEY, Buffer.concat([buf, b])); buf = r.rest;
+      const r = unpack("3.3", KEY, Buffer.concat([buf, b]), { fromLight: false }); buf = r.rest;
       for (const m of r.msgs) {
         let json = null; try { json = JSON.parse(m.payload.toString()); } catch { /* heartbeat */ }
         log.push({ cmd: m.cmd, json });
@@ -108,7 +110,7 @@ const normal = (m, send) => {
   if (m.cmd === CMD.DP_QUERY) send(fromLight("3.3", KEY, m.seq, CMD.DP_QUERY, 0, Buffer.from(JSON.stringify({ devId: ID, dps: DPS }))));
   else if (m.cmd === CMD.CONTROL) send(fromLight("3.3", KEY, m.seq, CMD.CONTROL, 0, Buffer.alloc(0), { encrypt: false }));
 };
-const tuya = (f, o = {}) => new TuyaLight({ id: ID, host: IP, key: LK, version: "3.3", connect: f.connect, waitMs: 300, ...o });
+const tuya = (f, o = {}) => new TuyaLight({ id: ID, host: IP, key: LK, version: "3.3", connect: f.connect, waitMs: 300, home: testHome(), ...o });
 
 test("TUYA-001: an error reply (wrong key, bad command) is a failure, and nothing is remembered as sent", async () => {
   let refuse = true;
@@ -163,7 +165,7 @@ test("TUYA-003: a late close from an old connection does not end the new one; co
   l.close(); assert.equal(f.socks[1].destroyed, true);
   // Closing while still connecting: the attempt ends, its socket is closed, nothing is left running.
   const silent = { socks: [], connect() { const s = new EventEmitter(); s.write = () => {}; s.destroyed = false; s.destroy = () => { s.destroyed = true; }; this.socks.push(s); return s; } };
-  const c = new TuyaLight({ id: ID, host: IP, key: LK, version: "3.3", connect: (...a) => silent.connect(...a), waitMs: 1000 });
+  const c = new TuyaLight({ id: ID, host: IP, key: LK, version: "3.3", connect: (...a) => silent.connect(...a), waitMs: 1000, home: testHome() });
   const p = c.setPower(true); await new Promise((r) => setTimeout(r, 5)); c.close();
   await assert.rejects(p, /closed|not responding/); assert.equal(silent.socks[0].destroyed, true);
 });
@@ -182,30 +184,27 @@ test("TUYA-005: a light with other data points is refused plainly, and nothing i
     if (m.cmd === CMD.DP_QUERY) return send(fromLight("3.3", KEY, m.seq, CMD.DP_QUERY, 0, Buffer.from(JSON.stringify({ dps: { 1: true, 2: "white", 3: 255 } }))));
     normal(m, send);
   }), l = tuya(f);
-  await assert.rejects(l.setPower(true), /other data points \(1, 2, 3\)/);
+  await assert.rejects(l.setPower(true), /not one the app can drive yet: it has no data point 20, 21, 24 \(its data points are 1, 2, 3\)/);
   assert.deepEqual(f.sets(), []);
   l.close();
-  // A light that does not answer the question is still driven (some do not answer it).
-  const quiet = light33((m, send) => { if (m.cmd !== CMD.DP_QUERY) normal(m, send); }), q = tuya(quiet);
-  await q.setPower(true); assert.deepEqual(quiet.sets(), [{ 20: true }]); q.close();
+  // Audit 002 (TUYA-008): a light that does not answer the question is no longer driven, unless the owner chose to try it (see drivers-protocol.test.mjs).
 });
 
 test("TUYA-006: status asks the light (it never changes it) and says null when the light cannot be reached", async () => {
   const f = light33(normal), l = tuya(f);
   assert.deepEqual(await l.status(), { on: true }); assert.deepEqual(f.sets(), []);
   l.close();
-  const gone = new TuyaLight({ id: ID, host: IP, key: LK, version: "3.3", connect: () => { const s = new EventEmitter(); s.write = () => {}; s.destroy = () => {}; setImmediate(() => s.emit("error", Object.assign(new Error("x"), { code: "EHOSTUNREACH" }))); return s; }, waitMs: 200 });
+  const gone = new TuyaLight({ id: ID, host: IP, key: LK, version: "3.3", connect: () => { const s = new EventEmitter(); s.write = () => {}; s.destroy = () => {}; setImmediate(() => s.emit("error", Object.assign(new Error("x"), { code: "EHOSTUNREACH" }))); return s; }, waitMs: 200, home: testHome() });
   assert.equal(await gone.status(), null);
-  const outside = new TuyaLight({ id: ID, host: "8.8.8.8", key: LK, version: "3.3", connect: () => assert.fail("must not connect"), waitMs: 200 });
+  const outside = new TuyaLight({ id: ID, host: "8.8.8.8", key: LK, version: "3.3", connect: () => assert.fail("must not connect"), waitMs: 200, home: testHome() });
   await assert.rejects(outside.setPower(true), /not an address on your home network/);
 });
 
 // ---------- WLED ----------
-const reply = (text, { status = 200, headers = {} } = {}) => ({ ok: status >= 200 && status < 300, status, headers: new Headers(headers), body: new Response(text).body });
 function wled({ http, host = IP, lookup, now } = {}) {
-  const calls = [], packets = [];
-  const w = new Wled(host, { bulbs: 3, lookup, now, udp: async (b, ip) => packets.push([ip, b]), http: async (url, o) => { calls.push([url, o.method, o.body, o.redirect]); return http ? http(url, o) : reply('{"on":true}'); } });
-  return { w, calls, packets };
+  const calls = [], packets = [], fake = fakeWled();
+  const w = new Wled(host, { bulbs: 3, lookup, now, home: testHome(), udp: async (b, ip) => packets.push([ip, b]), http: async (url, o) => { calls.push([url, o.method, o.body, o.redirect]); return http ? http(url, o) : fake.http(url, o); } });
+  return { w, calls, packets, states: () => calls.filter((c) => c[0].endsWith("/json/state")) };
 }
 
 test("WLED-004 / SEC-005: redirects are not followed, replies are size-limited and checked", async () => {
@@ -225,7 +224,7 @@ test("SEC-005: WLED only talks to a home address; a name is checked each time it
   await assert.rejects(pub.w.setColors([[1, 2, 3], [1, 2, 3], [1, 2, 3]]), /not an address/); assert.equal(pub.packets.length, 0);
   let t = 0, addr = "192.168.50.31";
   const named = wled({ host: "wled-roof.local", now: () => t, lookup: async () => ({ address: addr, family: 4 }) });
-  await named.w.setPower(true); assert.equal(named.calls[0][0], "http://192.168.50.31/json/state", "connects to the checked address, not the name");
+  await named.w.setPower(true); assert.ok(named.calls.every((c) => c[0].startsWith("http://192.168.50.31/")), "connects to the checked address, not the name");
   addr = "93.184.216.34"; t = 61000; // the name now points outside
   await assert.rejects(named.w.setColors([[1, 2, 3], [1, 2, 3], [1, 2, 3]]), /not an address/);
   assert.ok(named.packets.every(([ip]) => ip === "192.168.50.31"));
@@ -233,18 +232,19 @@ test("SEC-005: WLED only talks to a home address; a name is checked each time it
 
 test("WLED-001 / WLED-002: off also ends realtime mode; while playing, a controller that stops answering is reported", async () => {
   let t = 0, up = true;
-  const r = wled({ now: () => t, http: async () => { if (!up) throw new TypeError("fetch failed"); return reply('{"on":true}'); } });
-  await r.w.setPower(true); assert.equal(r.calls[0][2], '{"on":true,"bri":255}');
+  const fake = fakeWled(), r = wled({ now: () => t, http: async (u, o) => { if (!up) throw new TypeError("fetch failed"); return fake.http(u, o); } });
+  await r.w.setPower(true); assert.equal(r.states()[0][2], '{"on":true,"bri":255,"v":true}');
   const C = [[255, 0, 0], [0, 255, 0], [0, 0, 255]];
-  await r.w.setColors(C); assert.equal(r.calls.length, 1, "no extra question right after one");
-  t = 16000; await r.w.setColors(C); assert.equal(r.calls.length, 2, "asks again after 15 seconds of playing");
+  await r.w.setColors(C); assert.equal(r.states().length, 1, "no extra question right after one");
+  t = 16000; await r.w.setColors(C); assert.equal(r.states().length, 2, "asks again after 15 seconds of playing");
   up = false; t = 32000; await assert.rejects(r.w.setColors(C), /not responding/);
-  up = true; await r.w.setPower(false); assert.equal(r.calls.at(-1)[2], '{"on":false,"live":false}');
+  up = true; await r.w.setPower(false); assert.equal(r.states().at(-1)[2], '{"on":false,"live":false,"v":true}');
 });
 
 test("WLED-002: Off during an animation: the packet on its way finishes, then Off, and no colors after it", async () => {
   const events = []; let now = 1e6;
-  const w = new Wled(IP, { bulbs: 3, now: () => now, http: async (u, o) => { events.push("http " + o.body); return reply('{"on":true}'); }, udp: async () => { events.push("udp"); await new Promise((r) => setTimeout(r, 15)); } });
+  const fake = fakeWled();
+  const w = new Wled(IP, { bulbs: 3, now: () => now, home: testHome(), http: async (u, o) => { if (o.body) events.push("http " + o.body); return fake.http(u, o); }, udp: async () => { events.push("udp"); await new Promise((r) => setTimeout(r, 15)); } });
   const dev = [{ id: "w", name: "W", driver: "wled", bulbs: 3, route: [] }];
   const p = new Player({ w }, { now: () => now, devices: dev });
   const theme = E.cleanTheme({ name: "T", category: "C", colors: ["#ff0000", "#00ff00"], motion: "chase", speed: 80, direction: "ltr", arrangement: "repeating", width: 1, lights: ["w"], brightness: 100 }, ["w"]);
@@ -254,7 +254,7 @@ test("WLED-002: Off during an animation: the packet on its way finishes, then Of
   now += 130; p.tick(); // a packet is on its way
   p.stop(); // Off pressed now
   for (let i = 0; i < 10; i++) { now += 130; p.tick(); await new Promise((r) => setTimeout(r, 20)); }
-  const off = events.lastIndexOf('http {"on":false,"live":false}');
+  const off = events.lastIndexOf('http {"on":false,"live":false,"v":true}');
   assert.ok(off > 0, "Off was sent"); assert.ok(!events.slice(off + 1).includes("udp"), "no colors after Off");
   assert.equal(events.filter((e) => e.startsWith("http {\"on\":false")).length, 1);
 });

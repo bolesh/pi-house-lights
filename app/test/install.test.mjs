@@ -1,4 +1,4 @@
-// The service file the install script writes (setup/service.mjs). Audit 001: PI-002, PI-003, PI-004.
+// The service file the install script writes (setup/service.mjs), and the script itself. Audit 001: PI-002, PI-003, PI-004. Audit 002: PI-006, PI-007.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,7 +10,7 @@ const lines = (u) => u.split("\n").filter((l) => l && !l.startsWith("#"));
 test("install: the service file is well formed, with the expected protections", () => {
   const u = makeUnit(OK);
   for (const l of lines(u)) assert.match(l, /^(\[(Unit|Service|Install)\]|[A-Za-z]+=.*)$/, l);
-  assert.match(u, /^ExecStart="\/usr\/local\/bin\/node" "\/home\/pi\/pi-house-lights\/app\/server\/main.mjs" "--data" "\/home\/pi\/pi-house-lights\/data\/app" "--host" "0.0.0.0" "--port" "8090,80"$/m);
+  assert.match(u, /^ExecStart="\/usr\/local\/bin\/node" "\/home\/pi\/pi-house-lights\/release\/current\/app\/server\/main.mjs" "--data" "\/home\/pi\/pi-house-lights\/data\/app" "--host" "0.0.0.0" "--port" "8090,80"$/m);
   assert.match(u, /^User=pi$/m);
   for (const l of ["NoNewPrivileges=true", "PrivateTmp=true", "ProtectSystem=strict", "ProtectHome=read-only", 'ReadWritePaths="/home/pi/pi-house-lights/data"', "ProtectKernelTunables=true", "ProtectKernelModules=true", "ProtectControlGroups=true", "RestrictSUIDSGID=true", "CapabilityBoundingSet=CAP_NET_BIND_SERVICE", "AmbientCapabilities=CAP_NET_BIND_SERVICE", "UMask=0077", "RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK"]) assert.ok(u.split("\n").includes(l), l);
   // Would break Node.js or the lights on a Pi: never added.
@@ -19,7 +19,7 @@ test("install: the service file is well formed, with the expected protections", 
 
 test("install: a folder with spaces is quoted, so the service still starts", () => {
   const u = makeUnit({ ...OK, repo: "/home/pi/My Lights/pi-house-lights" });
-  assert.match(u, /^ExecStart="\/usr\/local\/bin\/node" "\/home\/pi\/My Lights\/pi-house-lights\/app\/server\/main.mjs" "--data" "\/home\/pi\/My Lights\/pi-house-lights\/data\/app"/m);
+  assert.match(u, /^ExecStart="\/usr\/local\/bin\/node" "\/home\/pi\/My Lights\/pi-house-lights\/release\/current\/app\/server\/main.mjs" "--data" "\/home\/pi\/My Lights\/pi-house-lights\/data\/app"/m);
   assert.match(u, /^WorkingDirectory=\/home\/pi\/My Lights\/pi-house-lights$/m);
   assert.match(u, /^ReadWritePaths="\/home\/pi\/My Lights\/pi-house-lights\/data"$/m);
   assert.equal(checkPath("/home/pi/a-b_c.d+e@f,g:h/", "x"), "/home/pi/a-b_c.d+e@f,g:h");
@@ -33,13 +33,34 @@ test("install: nothing given to it can add a setting or run something else", () 
   assert.deepEqual(checkPorts("8091"), [8091]); assert.deepEqual(checkPorts("8090,80"), [8090, 80]);
 });
 
-test("install: the script checks ports, waits for a real answer, backs up data and says how to go back", () => {
-  const s = readFileSync(new URL("../../setup/install.sh", import.meta.url), "utf8");
-  assert.match(s, /\[\[ "\$PORTS" =~ \^\[0-9\]\{1,5\}/); // ports checked before anything else
+test("PI-007: the service runs the installer's checked copy (release/current), never the git folder; --app only for checking", () => {
+  assert.ok(makeUnit(OK).includes('"/home/pi/pi-house-lights/release/current/app/server/main.mjs"'));
+  assert.ok(!makeUnit(OK).includes('"/home/pi/pi-house-lights/app/server/main.mjs"'));
+  assert.ok(makeUnit({ ...OK, app: "/home/pi/pi-house-lights/release/next/app" }).includes('"/home/pi/pi-house-lights/release/next/app/server/main.mjs"'));
+  assert.throws(() => makeUnit({ ...OK, app: "/home/pi/x\nUser=root" }), /cannot hold safely/);
+});
+
+const script = () => readFileSync(new URL("../../setup/install.sh", import.meta.url), "utf8");
+const order = (s, ...parts) => { let at = -1; for (const p of parts) { const i = s.indexOf(p, at + 1); assert.ok(i > at, `"${p}" comes after the step before it`); at = i; } };
+
+test("PI-006: ready means the service is active and its own process answers as this app, this version (not just \"some HTTP 200\")", () => {
+  const s = script();
+  assert.ok(!/\/api\/session/.test(s), "no longer trusts /api/session");
+  assert.match(s, /systemctl is-active --quiet "\$SERVICE" \|\| return 1/);
+  assert.match(s, /setup\/ready\.mjs" --port "\$1" --pid "\$pid" --version "\$2"/);
+  assert.match(s, /pid=\$pid,/); // a port is "the app's" only when the service's own process listens on it
+  assert.match(s, /\[ "\$p" = "\$FIRST" \] && stop "Another program is using port/);
+  order(s, "--test app/test/", "port_user", 'sudo systemctl stop "$SERVICE"', 'sudo systemctl start "$SERVICE"', 'if ! wait_ready "$NEW"', 'echo "$NEW" >"$GOOD"');
+  assert.equal(s.match(/>"\$GOOD"/g).length, 1, "last-good-version is written in one place only, after the new version is ready");
+});
+
+test("PI-007: a consistent backup (app stopped), the old service file kept, automatic going back, and systemd-analyze's exit code respected", () => {
+  const s = script();
+  order(s, 'sudo systemctl stop "$SERVICE"', 'cp -a "$DATA/app" "$BACKUP/app"', 'cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"', 'mv "$NEXT" "$RELEASES/current"', 'sudo systemctl start "$SERVICE"');
+  order(s, 'if [ -d "$RELEASES/previous" ]', 'mv "$RELEASES/previous" "$RELEASES/current"', 'sudo install -m 644 "$BACKUP/$SERVICE.service" "$UNIT_PATH"', 'cp -a "$BACKUP/app" "$DATA/app"', 'wait_ready "$OLD_VERSION"');
+  assert.match(s, /if ! OUT="\$\(systemd-analyze verify "\$UNIT\/\$SERVICE\.service" 2>&1\)"; then/);
+  assert.ok(!/systemd-analyze verify[^\n]*\| *grep/.test(s), "verify's result is not decided by grep");
+  assert.match(s, /^umask 077$/m); assert.match(s, /chmod 700 "\$DATA" "\$DATA\/backups"/);
   assert.match(s, /setup\/service\.mjs" --repo/); // the service file comes from the checked generator
-  assert.match(s, /systemd-analyze verify/);
-  assert.match(s, /\/api\/session/); // ready means the app answers, not just that systemd started it
-  assert.match(s, /before-update-/); assert.match(s, /last-good-version/); assert.match(s, /git checkout \$last/);
-  assert.ok(s.indexOf("--test app/test/") < s.indexOf("systemctl restart"), "tests run before the running app is touched");
   assert.ok(!/User=\$USER|ExecStart=\$NODE/.test(s), "no unquoted service lines written by the script itself");
 });

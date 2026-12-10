@@ -5,6 +5,7 @@
 //        "one"   = the whole strand shows one color at a time (the app steps through a theme's colors on it).
 // most: the most bulbs the app will send to it.
 // fields: extra settings the person types in, in the order the page shows them. "secret" fields are never sent back to the page.
+// default: the value when none is given (lights saved before the setting existed).
 
 const MAC = /^([0-9A-F]{2}:){7}[0-9A-F]{2}$/i;
 const HOST = /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*$/i;
@@ -47,6 +48,8 @@ export const KINDS = {
         hint: "From the Tuya developer site (see docs/tuya-lights.md). It changes if the light is removed from the app and added again." },
       { key: "version", label: "Protocol Version", choices: { "3.3": "3.3", "3.4": "3.4", "3.5": "3.5" }, test: (v) => ["3.3", "3.4", "3.5"].includes(v),
         bad: "Choose the protocol version.", hint: "Shown next to the light by the Tuya developer site or by tinytuya's scan. Most lights from the last few years are 3.3 or 3.4." },
+      { key: "check", label: "Light Check", default: "required", choices: { required: "Required (Recommended)", experimental: "Skip (Experimental)" }, test: (v) => ["required", "experimental"].includes(v),
+        bad: "Choose how the light is checked.", hint: "Before sending commands, the app asks the light which settings it uses. Keep Required. Skip is only for a light that never answers that question: see docs/tuya-lights.md first." },
     ],
   },
 };
@@ -60,6 +63,7 @@ export function cleanKind(x, old = null) {
     let v = typeof x[f.key] === "string" ? x[f.key].trim() : "";
     if (f.upper) v = v.toUpperCase();
     if (!v && f.secret && old?.driver === x.driver && old[f.key]) v = old[f.key];
+    if (!v && f.default) v = f.default; // a setting added later: lights saved before it get the default
     if (!f.test(v)) throw new Error(f.bad);
     out[f.key] = v;
   }

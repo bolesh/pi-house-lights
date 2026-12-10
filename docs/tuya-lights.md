@@ -10,7 +10,7 @@ Plus the light's **IP address** on your network.
 
 **Limits (for now):**
 1. The whole strand shows one color at a time (the app steps through a theme's colors, one every 3 seconds). A black step switches the strand off, and the next color switches it back on.
-2. **Only lights with Tuya's common light settings work:** data point 20 (on / off), 21 (mode, set to `colour`) and 24 (color as hue, saturation and value). Most color bulbs and strands made in the last few years use these, but not all. When you test a light, the app asks it which data points it has; if 20 and 24 are missing it says so and sends it nothing. Other layouts (for example 1 / 2 / 5, used by older lights) are not supported yet. tinytuya's wizard (below) lists each light's data points if you want to check first.
+2. **Only lights with Tuya's common light settings work:** data point 20 (on / off), 21 (mode, set to `colour`) and 24 (color as hue, saturation and value). Most color bulbs and strands made in the last few years use these, but not all. Before it sends a light anything, the app asks it which data points it has: 20 must be true / false, 21 text and 24 a 12-digit color. If any is missing or holds something else, it says so and sends the light nothing. A light that does not answer the question is not sent anything either (see Lights That Cannot Be Checked). Other layouts (for example 1 / 2 / 5, used by older lights) are not supported yet. tinytuya's wizard (below) lists each light's data points if you want to check first.
 3. **Not yet tried on a real light**, on any of the protocol versions (3.3, 3.4, 3.5). It is built from the tinytuya project's protocol code and tested against pretend lights and hand-made test messages. If you try it, please open an issue with your results, including the protocol version.
 
 ## Getting The Local Key
@@ -41,9 +41,21 @@ The key changes if the light is removed from the app and added again. If a light
 
 If Basics fails:
 1. "did not accept the Local Key", "refused the command" or "reply could not be trusted": the key or the version is wrong. Try the other versions first.
-2. "uses other data points": this light does not use Tuya's common light settings (see Limits).
-3. "not responding": the IP address is wrong, the light is off at the plug, or it is on a different network than the Pi. Many routers have a "guest" or "IoT" network that cannot reach other devices.
-4. Close the Smart Life app on your phone while testing: some lights only take one connection at a time.
+2. "is not one the app can drive yet": this light does not use Tuya's common light settings (see Limits).
+3. "did not say which settings it uses" or "does not answer status questions the usual way": see Lights That Cannot Be Checked.
+4. "not responding": the IP address is wrong, the light is off at the plug, or it is on a different network than the Pi. Many routers have a "guest" or "IoT" network that cannot reach other devices.
+5. Close the Smart Life app on your phone while testing: some lights only take one connection at a time.
+
+## Lights That Cannot Be Checked
+
+Some lights never answer the app's question about their data points (tinytuya calls some of them "device22" lights). By default the app does not send such a light any command, because it cannot tell whether the commands fit. If you know your light uses data points 20, 21 and 24 (tinytuya's wizard lists them), you can try it anyway, on purpose:
+
+1. Run tinytuya's wizard or scan and check that the light lists 20, 21 and 24. If it does not, stop: the app cannot drive it.
+2. Settings > Devices > Edit the light > Light Check > **Skip (Experimental)**, then Save.
+3. Stand where you can see the light, then Test > Basics: On, Dim, Full Brightness, All Red, Off. Answer each one honestly.
+4. If anything looks wrong (wrong colors, the light does something else, it stops answering), set Light Check back to **Required** and please open an issue with the light's brand, model, version and the data points tinytuya lists.
+
+A light that does answer, but with other data points, is never driven, even with Skip chosen. The Pi's log notes each time a light is driven without the check (`journalctl -u pi-house-lights`).
 
 ## Credits
 

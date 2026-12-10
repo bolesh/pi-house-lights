@@ -709,7 +709,7 @@ function devDlg() {
   + LAB("Kind Of Light", '<div class="chips">' + btns(KIND, d.driver, "devdrv") + '</div><p class="hint">' + esc(K.help) + '</p>');
  for (const f of K.fields) {
   const saved = f.secret && d["has" + f.key[0].toUpperCase() + f.key.slice(1)];
-  if (f.choices) b += LAB(f.label, '<div class="chips">' + Object.entries(f.choices).map(([v, n]) => '<button class="chip" data-a="devfld" data-v="' + esc(f.key + "|" + v) + '"' + press(d[f.key] === v) + '>' + esc(n) + '</button>').join("") + '</div><p class="hint">' + esc(f.hint) + '</p>');
+  if (f.choices) b += LAB(f.label, '<div class="chips">' + Object.entries(f.choices).map(([v, n]) => '<button class="chip" data-a="devfld" data-v="' + esc(f.key + "|" + v) + '"' + press(d[f.key] === v || (!d[f.key] && f.default === v)) + '>' + esc(n) + '</button>').join("") + '</div><p class="hint">' + esc(f.hint) + '</p>');
   else b += '<label class="fld" style="display:block"><span class="lab">' + esc(f.label) + '</span><input type="text" data-dv="' + f.key + '" maxlength="' + f.max + '" autocomplete="off" spellcheck="false" value="' + esc(d[f.key] ?? "") + '" placeholder="' + esc(saved ? "Saved. Type a new one to change it." : f.placeholder) + '"></label><p class="hint">' + esc(f.hint) + '</p>';
  }
  if (K.find) b += '<div class="tkstep"><button class="btn" data-a="devfind"' + (devFound === "looking" ? " disabled" : "") + '>' + (devFound === "looking" ? "Looking, About 5 Seconds..." : "Find Govee Lights On My Network") + '</button>' + devFoundList(d) + '</div>';

@@ -6,6 +6,8 @@ import { KINDS, cleanKind, forPage } from "../shared/kinds.js";
 import { cleanDevice } from "../server/store.mjs";
 import { Wled } from "../server/drivers/wled.mjs";
 import { TuyaLight, pack, unpack, colorData, crc32, CMD } from "../server/drivers/tuya.mjs";
+import { testHome } from "./fixtures/home.mjs";
+import { fakeWled } from "./fixtures/wled.mjs";
 import { oneColor, makeDriver, MAKERS } from "../server/drivers/index.mjs";
 
 // ---------- Kinds ----------
@@ -20,7 +22,9 @@ test("each kind checks its own fields", () => {
   assert.deepEqual(cleanKind({ driver: "wled", host: " wled-roof.local " }), { host: "wled-roof.local" });
   assert.throws(() => cleanKind({ driver: "wled", host: "http://x" }), /address/);
   const t = { driver: "tuya", device: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.4" };
-  assert.deepEqual(cleanKind(t), { device: t.device, host: t.host, key: t.key, version: "3.4" });
+  assert.deepEqual(cleanKind(t), { device: t.device, host: t.host, key: t.key, version: "3.4", check: "required" }); // audit 002 TUYA-008: the check is on unless chosen otherwise
+  assert.equal(cleanKind({ ...t, check: "experimental" }).check, "experimental");
+  assert.throws(() => cleanKind({ ...t, check: "off" }), /how the light is checked/);
   assert.throws(() => cleanKind({ ...t, key: "short" }), /Local Key/);
   assert.throws(() => cleanKind({ ...t, version: "3.1" }), /version/);
   assert.throws(() => cleanKind({ driver: "zigbee" }), /kind of light/);
@@ -38,11 +42,10 @@ test("a saved secret is kept when left blank, and never sent to the page", () =>
 
 // ---------- WLED ----------
 test("WLED: power over HTTP, colors as DNRGB packets with the brightness applied", async () => {
-  const calls = [], packets = [];
-  const http = async (url, o) => { calls.push([url, o.method, o.body]); return { ok: true, status: 200, text: async () => '{"on":true}' }; };
-  const w = new Wled("10.0.0.9", { bulbs: 500, http, udp: async (b) => packets.push(b) });
+  const packets = [], fake = fakeWled(), calls = fake.calls;
+  const w = new Wled("10.0.0.9", { bulbs: 500, http: fake.http, udp: async (b) => packets.push(b), home: testHome() });
   await w.setPower(true);
-  assert.deepEqual(calls[0], ["http://10.0.0.9/json/state", "POST", '{"on":true,"bri":255}']);
+  assert.deepEqual(calls.slice(0, 2), [["http://10.0.0.9/json/info", "GET", null], ["http://10.0.0.9/json/state", "POST", '{"on":true,"bri":255,"v":true}']]);
   await w.setBrightness(50);
   await w.setColors(Array.from({ length: 500 }, (_, i) => (i < 489 ? [200, 100, 0] : [0, 0, 255])));
   assert.equal(packets.length, 2);
@@ -51,7 +54,7 @@ test("WLED: power over HTTP, colors as DNRGB packets with the brightness applied
   assert.deepEqual([...packets[1].subarray(0, 7)], [4, 5, 489 >> 8, 489 & 0xff, 0, 0, 128]);
   await assert.rejects(w.setColors([[1, 2, 3]]), /Expected 500/);
   assert.deepEqual(await w.status(), { on: true });
-  const dead = new Wled("10.0.0.9", { bulbs: 1, http: async () => { throw new TypeError("fetch failed"); } });
+  const dead = new Wled("10.0.0.9", { bulbs: 1, http: async () => { throw new TypeError("fetch failed"); }, home: testHome() });
   await assert.rejects(dead.setPower(true), /not responding/);
   assert.equal(await dead.status(), null);
 });
@@ -65,16 +68,18 @@ test("Tuya color data: hue, saturation and value as hex", () => {
   assert.equal(crc32(Buffer.from("123456789")), 0xcbf43926);
 });
 
-test("Tuya messages pack and unpack for 3.3, 3.4 and 3.5, with and without a return code", () => {
+// The app's own messages have no return code; a light's always have one (audit 002, TUYA-007: unpack reads the light's messages by default).
+test("Tuya messages pack and unpack for 3.3, 3.4 and 3.5: the app's without a return code, the light's with one", () => {
   const key = Buffer.from("0123456789abcdef");
   for (const v of ["3.3", "3.4", "3.5"]) for (const ret of [null, 0]) {
     const body = Buffer.from('{"dps":{"20":true}}');
     const a = pack(v, key, 7, CMD.CONTROL_NEW, body, randomBytes(12), ret), b = pack(v, key, 8, CMD.HEARTBEAT, Buffer.from("{}"), randomBytes(12), ret);
-    const { msgs, rest } = unpack(v, key, Buffer.concat([a, b, a.subarray(0, 10)]));
+    const { msgs, rest } = unpack(v, key, Buffer.concat([a, b, a.subarray(0, 10)]), { fromLight: ret !== null });
+    assert.deepEqual(msgs.map((m) => m.ret), [ret, ret], v);
     assert.equal(msgs.length, 2, v); assert.equal(rest.length, 10, v);
     assert.deepEqual([msgs[0].seq, msgs[0].cmd, msgs[0].payload.toString()], [7, CMD.CONTROL_NEW, body.toString()], v + " " + ret);
     assert.equal(msgs[1].payload.toString(), "{}", v);
-    const wrong = unpack(v, Buffer.from("fedcba9876543210"), a).msgs[0]; // a wrong key never throws
+    const wrong = unpack(v, Buffer.from("fedcba9876543210"), a, { fromLight: ret !== null }).msgs[0]; // a wrong key never throws
     if (v !== "3.3") assert.equal(wrong.payload, null, v); // 3.4 and 3.5 messages are signed, so a wrong key is always caught
   }
 });
@@ -86,7 +91,7 @@ function fakeTuya(v, localKey, { accept = true } = {}) {
   const connect = () => {
     sock = new EventEmitter();
     sock.write = (b) => {
-      const { msgs, rest } = unpack(v, key, Buffer.concat([buf, b])); buf = rest;
+      const { msgs, rest } = unpack(v, key, Buffer.concat([buf, b]), { fromLight: false }); buf = rest;
       for (const m of msgs) {
         const reply = (cmd, payload, k = key) => setImmediate(() => sock.emit("data", pack(v, k, m.seq, cmd, payload, randomBytes(12), 0)));
         if (m.cmd === CMD.NEG_START) {
@@ -114,7 +119,7 @@ function fakeTuya(v, localKey, { accept = true } = {}) {
 }
 
 for (const v of ["3.3", "3.4", "3.5"]) test(`Tuya ${v}: agrees a key, turns on and sets one color, sending only changes`, async () => {
-  const f = fakeTuya(v, "a1b2c3d4e5f6g7h8"), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: v, connect: f.connect });
+  const f = fakeTuya(v, "a1b2c3d4e5f6g7h8"), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: v, connect: f.connect, home: testHome() });
   await l.setPower(true);
   await l.setColor([255, 0, 0]); await l.setColor([255, 0, 0]);
   await l.setBrightness(50);
@@ -125,14 +130,14 @@ for (const v of ["3.3", "3.4", "3.5"]) test(`Tuya ${v}: agrees a key, turns on a
 });
 
 test("Tuya: a wrong Local Key is reported plainly", async () => {
-  const f = fakeTuya("3.4", "a1b2c3d4e5f6g7h8", { accept: false }), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.4", connect: f.connect });
+  const f = fakeTuya("3.4", "a1b2c3d4e5f6g7h8", { accept: false }), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.4", connect: f.connect, home: testHome() });
   await assert.rejects(l.setPower(true), /did not accept the Local Key/);
   l.close();
 });
 
 test("Tuya: a light that is not there is not responding", async () => {
   const connect = () => { const s = new EventEmitter(); s.write = () => {}; s.destroy = () => {}; setImmediate(() => s.emit("error", Object.assign(new Error("x"), { code: "ECONNREFUSED" }))); return s; };
-  const l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.3", connect });
+  const l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.3", connect, home: testHome() });
   await assert.rejects(l.setPower(true), /not responding/);
 });
 

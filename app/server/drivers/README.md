@@ -28,6 +28,8 @@ A driver is an object with these methods. Each one is `async`, and each throws a
 Rules every driver should follow:
 1. Never send anything until the app calls a method. Loading the app must not change any light.
 2. Send only to the address the person typed (or, like Govee, a light confirmed by its own ID). Never sweep the network unless the person taps a Find button.
+   Get that address from `lightAddress(host, { home: ctx.home })` (`../network.mjs`) and connect to the address it returns: it refuses addresses off the Pi's trusted networks, the Pi itself and broadcast addresses, and it checks the address a name really points to.
+   Check every reply against the light's own protocol before counting a command as done (see `wled.mjs` and `tuya.mjs`): "some reply came back" is not enough.
 3. Be gentle: if the light cannot take 8 updates a second, skip updates that change nothing, or send at most every so often (see `tuya.mjs`, which only sends when the color changes).
 4. No outside packages. The app runs on plain Node.js, so it installs with one command and nothing to update.
 
@@ -35,7 +37,7 @@ Rules every driver should follow:
 
 1. Copy `template.mjs` to `<kind>.mjs` and fill it in.
 2. Add the kind to `KINDS` in `app/shared/kinds.js`: its name, how many bulbs it can take, `paint` (`"bulbs"` or `"one"`), a help line, and the fields the person types in Add A Light (with a check for each).
-3. Add one line to `MAKERS` in `index.mjs`.
+3. Add one line to `MAKERS` in `index.mjs` (pass `home: ctx.home` on to the driver).
 4. Add tests in `app/test/drivers.test.mjs` (pretend the light's side, like the Tuya tests do).
 5. Run `node --test app/test/`, then add the light in Settings > Devices and run the test kit on it.
 
