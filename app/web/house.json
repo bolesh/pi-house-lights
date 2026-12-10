@@ -1,0 +1,60 @@
+{
+ "about": "The example house: a made-up single-story house with four sides and an attached garage on the left, drawn from the front, left side, back and right side. To draw your own house, see docs/draw-your-house.md. Another example: examples/two-story-house.json.",
+ "frontCenter": 450,
+ "key": {
+  "size": "Each view is 900 wide; the ground is at y = 440. A single-story wall is about 150 high (y = 290) with the roof up to about y = 190. Points are \"x,y x,y ...\" around the shape, drawn in order (later shapes on top).",
+  "sides": "Each view is drawn as if you stand facing that side of the house. So on the Left Side the front of the house is on the right, on the Back the left side is on the right, and on the Right Side the front is on the left.",
+  "shapes": "r roof, w siding, b board and batten, l wall in shadow, o garage door, e door, t trim, k porch shade, g or h lit window, d dark window, q small dark window, i tall dark window, s sliding door, p lit small window",
+  "runs": "Places a strand can hang: parts [view, x1, y1, x2, y2] in the order the strand runs, starting at bulb 1. A part can end with a bulb count. A run can go around corners onto other views."
+ },
+ "views": [
+  { "id": "front", "name": "Front", "shapes": [
+   ["l", "636,178 668,178 668,222 636,222"],
+   ["w", "120,290 800,290 800,440 120,440"],
+   ["r", "100,298 820,298 798,205 122,205"],
+   ["o", "150,325 330,325 330,440 150,440"],
+   ["k", "385,322 515,322 515,440 385,440"],
+   ["r", "364,326 450,246 536,326"],
+   ["b", "386,317 450,257 514,317"],
+   ["t", "364,326 536,326 536,333 364,333"],
+   ["e", "428,348 472,348 472,440 428,440"],
+   ["d", "548,330 628,330 628,395 548,395"],
+   ["d", "672,330 752,330 752,395 672,395"]
+  ] },
+  { "id": "left", "name": "Left Side", "shapes": [
+   ["w", "230,440 230,296 450,196 670,296 670,440"],
+   ["r", "212,303 450,184 688,303 674,308 450,198 226,308"],
+   ["d", "425,240 475,240 475,272 425,272"],
+   ["e", "300,345 342,345 342,440 300,440"],
+   ["q", "520,332 580,332 580,378 520,378"]
+  ] },
+  { "id": "back", "name": "Back", "shapes": [
+   ["w", "120,290 800,290 800,440 120,440"],
+   ["r", "100,298 820,298 798,205 122,205"],
+   ["d", "170,330 250,330 250,395 170,395"],
+   ["q", "300,332 350,332 350,372 300,372"],
+   ["s", "410,335 530,335 530,440 410,440"],
+   ["d", "600,330 680,330 680,395 600,395"],
+   ["d", "715,330 775,330 775,385 715,385"],
+   ["t", "390,440 550,440 556,448 384,448"]
+  ] },
+  { "id": "right", "name": "Right Side", "shapes": [
+   ["w", "230,440 230,296 450,196 670,296 670,440"],
+   ["r", "212,303 450,184 688,303 674,308 450,198 226,308"],
+   ["d", "425,240 475,240 475,272 425,272"],
+   ["d", "300,332 380,332 380,397 300,397"],
+   ["d", "520,332 600,332 600,397 520,397"]
+  ] }
+ ],
+ "runs": [
+  { "id": "front-roofline", "name": "Front Roofline", "path": [["front", 100, 298, 820, 298]] },
+  { "id": "front-gable", "name": "Front Porch Gable", "path": [["front", 364, 326, 450, 246], ["front", 450, 246, 536, 326]] },
+  { "id": "front-left-half", "name": "Front Door To The Left", "path": [["front", 450, 298, 100, 298]] },
+  { "id": "front-right-half", "name": "Front Door To The Right", "path": [["front", 450, 298, 820, 298]] },
+  { "id": "around", "name": "All The Way Around", "path": [["front", 100, 298, 820, 298], ["right", 220, 300, 450, 186], ["right", 450, 186, 680, 300], ["back", 100, 298, 820, 298], ["left", 220, 300, 450, 186], ["left", 450, 186, 680, 300]] },
+  { "id": "door-left-around", "name": "Front Door, Left Around To The Back", "path": [["front", 450, 298, 100, 298], ["left", 680, 300, 450, 186], ["left", 450, 186, 220, 300], ["back", 820, 298, 460, 298]] },
+  { "id": "door-right-around", "name": "Front Door, Right Around To The Back", "path": [["front", 450, 298, 820, 298], ["right", 220, 300, 450, 186], ["right", 450, 186, 680, 300], ["back", 100, 298, 440, 298]] },
+  { "id": "back-roofline", "name": "Back Roofline", "path": [["back", 100, 298, 820, 298]] },
+  { "id": "right-gable", "name": "Right Side Gable", "path": [["right", 220, 300, 450, 186], ["right", 450, 186, 680, 300]] }
+ ]
+}

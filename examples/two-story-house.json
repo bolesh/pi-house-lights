@@ -1,0 +1,71 @@
+{
+ "about": "The example house: a made-up two-story house with an attached garage on the left. To draw your own house, put a house.json like this one in the app's data folder.",
+ "frontCenter": 545,
+ "key": {
+  "size": "Each view is 900 wide; the ground is at y = 440, so a two-story house reaches up to about y = 60. Points are \"x,y x,y ...\" around the shape, drawn in order (later shapes on top).",
+  "shapes": "r roof, w siding, b board and batten, l wall in shadow, o garage door, e door, t trim, k porch shade, g or h lit window, d dark window, q small dark window, i tall dark window, s sliding door, p lit small window",
+  "runs": "Places a strand can hang: parts [view, x1, y1, x2, y2] in the order the strand runs, starting at bulb 1. A part can end with a bulb count."
+ },
+ "views": [
+  { "id": "front", "name": "Front", "shapes": [
+   ["w", "70,300 300,300 300,440 70,440"],
+   ["r", "50,305 110,235 300,235 300,305"],
+   ["o", "100,330 270,330 270,440 100,440"],
+   ["w", "300,190 760,190 760,440 300,440"],
+   ["r", "280,195 360,80 700,80 780,195"],
+   ["r", "455,195 545,105 635,195"],
+   ["b", "475,190 545,128 615,190"],
+   ["d", "335,215 395,215 395,285 335,285"],
+   ["d", "515,215 575,215 575,285 515,285"],
+   ["d", "680,215 740,215 740,285 680,285"],
+   ["r", "480,315 610,315 595,296 495,296"],
+   ["t", "480,315 610,315 610,322 480,322"],
+   ["e", "520,332 570,332 570,440 520,440"],
+   ["d", "335,340 415,340 415,400 335,400"],
+   ["d", "650,340 730,340 730,400 650,400"]
+  ] },
+  { "id": "left", "name": "Left Side", "shapes": [
+   ["w", "250,190 700,190 700,440 250,440"],
+   ["w", "250,190 475,75 700,190"],
+   ["r", "230,198 475,62 720,198 700,198 475,80 250,198"],
+   ["q", "445,120 505,120 505,172 445,172"],
+   ["d", "600,215 650,215 650,275 600,275"],
+   ["l", "150,300 560,300 560,440 150,440"],
+   ["r", "130,305 160,235 545,235 580,305"],
+   ["q", "220,340 280,340 280,390 220,390"],
+   ["e", "460,342 505,342 505,440 460,440"]
+  ] },
+  { "id": "back", "name": "Back", "shapes": [
+   ["w", "140,190 600,190 600,440 140,440"],
+   ["r", "120,195 200,80 540,80 620,195"],
+   ["d", "170,215 230,215 230,285 170,285"],
+   ["d", "340,215 400,215 400,285 340,285"],
+   ["d", "500,215 560,215 560,285 500,285"],
+   ["s", "250,350 370,350 370,435 250,435"],
+   ["d", "430,340 520,340 520,400 430,400"],
+   ["l", "600,300 830,300 830,440 600,440"],
+   ["r", "600,305 600,235 790,235 850,305"],
+   ["e", "700,342 745,342 745,440 700,440"]
+  ] },
+  { "id": "right", "name": "Right Side", "shapes": [
+   ["w", "250,190 700,190 700,440 250,440"],
+   ["w", "250,190 475,75 700,190"],
+   ["r", "230,198 475,62 720,198 700,198 475,80 250,198"],
+   ["q", "450,120 500,120 500,170 450,170"],
+   ["d", "300,215 360,215 360,285 300,285"],
+   ["d", "560,215 620,215 620,285 560,285"],
+   ["i", "320,330 360,330 360,420 320,420"],
+   ["d", "520,330 620,330 620,395 520,395"]
+  ] }
+ ],
+ "runs": [
+  { "id": "front-roofline", "name": "Front Roofline", "path": [["front", 285, 195, 775, 195]] },
+  { "id": "garage-roofline", "name": "Garage Roofline", "path": [["front", 55, 305, 300, 305]] },
+  { "id": "garage-and-front", "name": "Garage And Front Roofline", "path": [["front", 55, 305, 300, 305], ["front", 300, 195, 775, 195]] },
+  { "id": "front-gable", "name": "Front Gable", "path": [["front", 455, 195, 545, 105], ["front", 545, 105, 635, 195]] },
+  { "id": "front-left-half", "name": "Front Door To The Left", "path": [["front", 545, 195, 285, 195]] },
+  { "id": "front-right-half", "name": "Front Door To The Right", "path": [["front", 545, 195, 775, 195]] },
+  { "id": "front-and-back", "name": "Front And Back Rooflines", "path": [["front", 285, 195, 775, 195], ["back", 125, 195, 615, 195]] },
+  { "id": "right-gable", "name": "Right Side Gable", "path": [["right", 250, 195, 475, 72], ["right", 475, 72, 700, 195]] }
+ ]
+}

@@ -1,0 +1,138 @@
+// Theme engine. Pure code with no I/O, used by both the Pi player and the browser preview.
+// Lights are data, not code: each one the viewer adds in Settings > Devices is
+// { id, name, driver, bulbs, route: [[view, x1, y1, x2, y2, bulbs?], ...] }, saved in app.json "devices".
+export const MOTIONS = ["still", "chase", "fade", "twinkle", "wave", "toggle"];
+export const DIRECTIONS = ["ltr", "rtl", "bounce", "center-out", "edges-in"];
+export const ARRANGEMENTS = ["repeating", "blocks", "gradient"];
+/** Bounce turns around after this many bulbs, so it can be seen on a long strand. */
+export const BOUNCE = 15;
+/** Block Width: bulbs per block, or 0 = one block per color around the whole strand. */
+export const BLOCK_MAX = 40;
+export const MAX_BULBS = 300;
+
+/** The ids of the lights in the app, in the order they were added. */
+export const lightIds = (data) => (data?.devices ?? []).map((d) => d.id);
+
+/** How many bulbs each part of a route gets: the counts given, or shared out by length when a part has none (or they do not add up). */
+export function split(route, bulbs) {
+  const given = route.map((r) => r[5]);
+  if (route.length && given.every((k) => Number.isInteger(k) && k >= 0) && given.reduce((a, k) => a + k, 0) === bulbs) return given;
+  const len = route.map(([, x1, y1, x2, y2]) => Math.hypot(x2 - x1, y2 - y1) || 1), total = len.reduce((a, b) => a + b, 0);
+  const raw = len.map((l) => (l / total) * bulbs), out = raw.map(Math.floor);
+  let left = bulbs - out.reduce((a, b) => a + b, 0);
+  for (const i of raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]).map((x) => x[1])) { if (left-- <= 0) break; out[i]++; }
+  return out;
+}
+
+/** Where every bulb sits on the house drawing, and which color point it shows (one point per bulb).
+ *  center = x of the middle of the front of the house (house.json frontCenter): Center Out and Edges In move from and to the bulb nearest it. */
+export function layout(devices = [], center = null) {
+  const out = {};
+  for (const d of devices) {
+    const n = d.bulbs, route = d.route ?? [], bulbs = [], counts = route.length ? split(route, n) : [];
+    let b = 0, frontLo = Infinity, frontHi = -1;
+    route.forEach(([view, x1, y1, x2, y2], r) => {
+      for (let m = 0; m < counts[r]; m++, b++) {
+        const g = (m + 0.5) / counts[r];
+        if (view === "front") { frontLo = Math.min(frontLo, b); frontHi = Math.max(frontHi, b); }
+        bulbs.push({ view, x: x1 + (x2 - x1) * g, y: y1 + (y2 - y1) * g, point: b });
+      }
+    });
+    const front = bulbs.filter((x) => x.view === "front"), near = center === null ? null : front.reduce((a, x) => (!a || Math.abs(x.x - center) < Math.abs(a.x - center) ? x : a), null);
+    out[d.id] = { n, bulbs, mid: near ? near.point : frontHi >= 0 ? (frontLo + frontHi) / 2 : (n - 1) / 2 };
+  }
+  return out;
+}
+
+const mod = (a, n) => ((a % n) + n) % n;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
+export const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const rate = (th) => 0.3 + (th.speed / 100) * 8;
+const toggleAt = (th, t) => clamp(0.5 - 0.8 * Math.cos(t * rate(th) * 0.4), 0, 1);
+
+/** Color of one point at time t (seconds). i is the point number, n the points on the strand. solid = only the theme's own colors, full strength. */
+export function pointColor(th, i, n, t, mid = (n - 1) / 2, solid = false) {
+  const c = th.colors.map(rgb), k = c.length, s = t * rate(th);
+  let p = i, bright = 1;
+  if (th.motion === "chase" || th.motion === "wave") {
+    const d = Math.abs(i - mid), L = Math.min(n, BOUNCE), tri = Math.abs(mod(s, L * 2) - L);
+    p = { rtl: i + s, bounce: i + tri, "center-out": d - s, "edges-in": d + s }[th.direction] ?? i - s;
+  }
+  if (th.motion === "wave") bright = 0.25 + 0.75 * (0.5 + 0.5 * Math.sin(p * 0.7));
+  if (th.motion === "fade") bright = 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(s));
+  if (th.motion === "twinkle") bright = 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(s * 0.8 + i * i * 2.7)) ** 2;
+  const reps = th.arrangement === "gradient" ? th.repeats ?? 1 : 1; // Gradient: how many times the colors run around the strand
+  const at = (q) => {
+    if (th.arrangement === "gradient" && !solid) { const g = mod((q / n) * k * reps, k), j = Math.floor(g) % k; return mix(c[j], c[(j + 1) % k], g - Math.floor(g)); }
+    return c[mod(Math.floor((th.arrangement === "repeating" ? q / th.width : th.arrangement === "blocks" && th.block ? q / th.block : (q / n) * k * reps) + 1e-6), k)];
+  };
+  const q = th.motion === "wave" ? i : p;
+  let col = at(q);
+  if (th.motion === "toggle") { const f = toggleAt(th, t), dim = th.toggleStyle === "dim", next = at(q + (th.arrangement === "repeating" ? th.width : th.arrangement === "blocks" && th.block ? th.block : n / k / reps)); col = solid || dim ? (f < 0.5 ? col : next) : mix(col, next, f); if (dim) bright = Math.abs(1 - 2 * f); }
+  if (solid) return col;
+  return col.map((v) => clamp(Math.round(v * bright), 0, 255));
+}
+
+/** Direction one strand moves in. A theme can give each strand its own (dirEach), e.g. two strands that start at the front door and run opposite ways. */
+export const dirOf = (th, id) => (th.dirEach ? th.dirs?.[id] ?? th.direction : th.direction);
+/** Motion and speed of one strand. A theme can give each strand its own (motionEach), e.g. Chase on one strand and Twinkle on another. */
+export const motionOf = (th, id) => (th.motionEach ? th.motions?.[id] ?? th.motion : th.motion);
+export const speedOf = (th, id) => (th.motionEach ? th.speeds?.[id] ?? th.speed : th.speed);
+/** The theme as one strand plays it (its own direction, motion and speed filled in). */
+export const strand = (th, id) => {
+  if (!th.dirEach && !th.motionEach) return th;
+  return { ...th, direction: dirOf(th, id), motion: motionOf(th, id), speed: speedOf(th, id) };
+};
+export const withDir = strand;
+/** Brightness (5-100) a theme gives one light. */
+export const levelOf = (th, id) => (th.individual ? th.levels?.[id] ?? th.brightness : th.brightness);
+
+/** Every color a theme needs at time t: { [light]: [[r,g,b]...] } for the lights it uses that are in the layout. */
+export function frame(th, t, lay) {
+  const out = {};
+  for (const id of th.lights) {
+    if (!lay[id]) continue;
+    const { n, mid } = lay[id], own = strand(th, id);
+    out[id] = Array.from({ length: n }, (_, i) => pointColor(own, i, n, t, mid));
+  }
+  return out;
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const text = (v, what, max = 60) => {
+  const s = typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
+  if (!s) throw new Error(`${what} is missing.`);
+  if (s.length > max) throw new Error(`${what} is too long.`);
+  return s;
+};
+const oneOf = (v, list, what) => { if (!list.includes(v)) throw new Error(`${what} is not valid.`); return v; };
+const num = (v, lo, hi, what) => { if (typeof v !== "number" || !Number.isFinite(v)) throw new Error(`${what} is not valid.`); return clamp(Math.round(v), lo, hi); };
+const hex = (v) => { if (typeof v !== "string" || !HEX.test(v)) throw new Error("A color is not valid."); return v.toLowerCase(); };
+
+/** Check a theme from the browser and return a clean copy with only known fields. ids: the lights in the app.
+ *  With no lights yet a theme may use none; the first light added joins it. Throws a message meant for the person using the app. */
+export function cleanTheme(x, ids = []) {
+  if (!x || typeof x !== "object") throw new Error("Theme is missing.");
+  if (!Array.isArray(x.colors) || x.colors.length < 1 || x.colors.length > 8) throw new Error("Pick 1 to 8 colors.");
+  if (!Array.isArray(x.lights)) throw new Error("Pick at least one light.");
+  const lights = ids.filter((l) => x.lights.includes(l));
+  if (ids.length && !lights.length) throw new Error("Pick at least one light.");
+  const colors = x.colors.map(hex), brightness = num(x.brightness, 5, 100, "Brightness"), direction = oneOf(x.direction, DIRECTIONS, "Direction");
+  const motion = oneOf(x.motion, MOTIONS, "Motion"), speed = num(x.speed, 0, 100, "Speed"), motionEach = x.motionEach === true && lights.length > 1;
+  const levels = {}, dirs = {}, motions = {}, speeds = {};
+  for (const l of lights) {
+    levels[l] = num(x.levels?.[l] ?? brightness, 5, 100, "Brightness"); dirs[l] = oneOf(x.dirs?.[l] ?? direction, DIRECTIONS, "Direction");
+    motions[l] = oneOf(x.motions?.[l] ?? motion, MOTIONS, "Motion"); speeds[l] = num(x.speeds?.[l] ?? speed, 0, 100, "Speed");
+  }
+  return {
+    name: text(x.name, "Name"), category: text(x.category, "Category"), favorite: x.favorite === true, colors,
+    motion, speed, direction, arrangement: oneOf(x.arrangement, ARRANGEMENTS, "Arrangement"),
+    width: num(x.width, 1, 5, "Color width"), block: x.block ? num(x.block, 2, BLOCK_MAX, "Block width") : 0, repeats: num(x.repeats ?? 1, 1, 8, "Repeats"), lights,
+    toggleStyle: oneOf(x.toggleStyle ?? "blend", ["blend", "dim"], "Color change"),
+    individual: x.individual === true, brightness, levels,
+    // Individual Strands for motion: each strand its own motion and speed; directions are then per strand too.
+    motionEach, motions, speeds,
+    dirEach: (x.dirEach === true || motionEach) && lights.length > 1, dirs,
+  };
+}

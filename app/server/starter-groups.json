@@ -1,0 +1,122 @@
+[
+ {
+  "name": "Christmas Rotation",
+  "themes": [
+   "Christmas Present",
+   "Christmas Present Toggle",
+   "Candy Cane",
+   "Snowfall",
+   "Red And Green",
+   "Christmas Tree",
+   "Holly Berry",
+   "Northern Lights",
+   "Midnight Sleigh",
+   "Peppermint Swirl",
+   "Christmas Present Chase",
+   "Winter Wonderland",
+   "Santa's Workshop",
+   "The Grinch",
+   "Nutcracker",
+   "Ribbon Candy",
+   "Frost",
+   "Christmas Present Twinkle"
+  ]
+ },
+ {
+  "name": "New Year's",
+  "themes": [
+   "Midnight Countdown",
+   "Champagne",
+   "Confetti"
+  ]
+ },
+ {
+  "name": "Valentine's Day",
+  "themes": [
+   "Be Mine",
+   "Sweetheart",
+   "Love Struck"
+  ]
+ },
+ {
+  "name": "St. Patrick's Day",
+  "themes": [
+   "Shamrock",
+   "Pot Of Gold",
+   "Irish Flag"
+  ]
+ },
+ {
+  "name": "Easter",
+  "themes": [
+   "Easter Egg",
+   "Spring Pastels",
+   "Easter Morning"
+  ]
+ },
+ {
+  "name": "Mother's Day",
+  "themes": [
+   "Bouquet",
+   "For Mom"
+  ]
+ },
+ {
+  "name": "Memorial Day",
+  "themes": [
+   "Remembrance",
+   "Honor"
+  ]
+ },
+ {
+  "name": "Juneteenth",
+  "themes": [
+   "Freedom Day",
+   "Jubilee"
+  ]
+ },
+ {
+  "name": "Father's Day",
+  "themes": [
+   "Dad's Day",
+   "Steady Blue"
+  ]
+ },
+ {
+  "name": "Fourth Of July",
+  "themes": [
+   "Old Glory",
+   "Fireworks",
+   "Sparkler"
+  ]
+ },
+ {
+  "name": "Patriotic",
+  "themes": [
+   "Old Glory",
+   "Fireworks",
+   "Sparkler",
+   "Remembrance",
+   "Honor",
+   "Patriot Wave"
+  ]
+ },
+ {
+  "name": "Halloween",
+  "themes": [
+   "Halloween",
+   "Witch's Brew",
+   "Haunted House",
+   "Candy Corn",
+   "Haunted Glow"
+  ]
+ },
+ {
+  "name": "Thanksgiving",
+  "themes": [
+   "Autumn Leaves",
+   "Harvest Glow",
+   "Cornucopia"
+  ]
+ }
+]

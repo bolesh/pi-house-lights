@@ -1,0 +1,7 @@
+# Your lights, themes, schedules and password live here: never commit them
+data/
+setup/last-test.log
+node_modules/
+*.log
+.env
+.DS_Store

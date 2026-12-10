@@ -1,0 +1,27 @@
+[
+ {
+  "name": "Classic Christmas",
+  "items": [
+   {
+    "theme": "Christmas Present",
+    "min": 20
+   },
+   {
+    "theme": "Holly Berry",
+    "min": 20
+   },
+   {
+    "theme": "Candy Cane",
+    "min": 20
+   },
+   {
+    "theme": "Christmas Tree",
+    "min": 20
+   },
+   {
+    "theme": "Red And Green",
+    "min": 20
+   }
+  ]
+ }
+]

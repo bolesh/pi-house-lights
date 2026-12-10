@@ -1,0 +1,1133 @@
+[
+ {
+  "name": "Christmas Present",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#1030ff",
+   "#16d648",
+   "#ff5a14",
+   "#7a14f0",
+   "#ff1616",
+   "#ffc814"
+  ],
+  "motion": "still",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Christmas Present Toggle",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#1030ff",
+   "#16d648",
+   "#ff5a14",
+   "#7a14f0",
+   "#ff1616",
+   "#ffc814"
+  ],
+  "motion": "toggle",
+  "speed": 15,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Christmas Present Chase",
+  "category": "Christmas",
+  "favorite": true,
+  "colors": [
+   "#1030ff",
+   "#16d648",
+   "#ff5a14",
+   "#7a14f0",
+   "#ff1616",
+   "#ffc814"
+  ],
+  "motion": "chase",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Candy Cane",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#ff1616",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Snowfall",
+  "category": "Christmas",
+  "favorite": true,
+  "colors": [
+   "#ffffff",
+   "#9fd0ff"
+  ],
+  "motion": "twinkle",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Red And Green",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#ff1616",
+   "#16d648"
+  ],
+  "motion": "wave",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Christmas Tree",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#0a9a2a",
+   "#ff1616",
+   "#0a9a2a",
+   "#1030ff",
+   "#0a9a2a",
+   "#ffb81c",
+   "#0a9a2a",
+   "#7a14f0"
+  ],
+  "motion": "twinkle",
+  "speed": 25,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Holly Berry",
+  "category": "Christmas",
+  "favorite": true,
+  "colors": [
+   "#12b83a",
+   "#12b83a",
+   "#12b83a",
+   "#ff1010"
+  ],
+  "motion": "twinkle",
+  "speed": 18,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Northern Lights",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#00e070",
+   "#00c8c0",
+   "#1838ff",
+   "#7a14f0"
+  ],
+  "motion": "wave",
+  "speed": 16,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Midnight Sleigh",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#1030ff",
+   "#1030ff",
+   "#1030ff",
+   "#ffffff",
+   "#ffc878"
+  ],
+  "motion": "chase",
+  "speed": 30,
+  "direction": "rtl",
+  "arrangement": "repeating",
+  "width": 2,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Peppermint Swirl",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#ff1010",
+   "#ffffff",
+   "#12b83a",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 22,
+  "direction": "center-out",
+  "arrangement": "repeating",
+  "width": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Winter Wonderland",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#ffffff",
+   "#9fd0ff",
+   "#00c8ff",
+   "#9fd0ff"
+  ],
+  "motion": "wave",
+  "speed": 14,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Santa's Workshop",
+  "category": "Christmas",
+  "favorite": true,
+  "colors": [
+   "#ff1616",
+   "#ffffff",
+   "#16d648",
+   "#ffae1a"
+  ],
+  "motion": "chase",
+  "speed": 45,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "The Grinch",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#5cff1a",
+   "#5cff1a",
+   "#5cff1a",
+   "#5cff1a",
+   "#5cff1a",
+   "#ff1616"
+  ],
+  "motion": "chase",
+  "speed": 18,
+  "direction": "rtl",
+  "arrangement": "repeating",
+  "width": 2,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Nutcracker",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#ff1616",
+   "#ffae1a",
+   "#1030ff"
+  ],
+  "motion": "toggle",
+  "speed": 12,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 3,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Ribbon Candy",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#ff1616",
+   "#ffffff",
+   "#16d648",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 14,
+  "direction": "ltr",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 4,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Frost",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#9fd0ff",
+   "#8a6cff",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 100,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Christmas Present Twinkle",
+  "category": "Christmas",
+  "favorite": false,
+  "colors": [
+   "#1030ff",
+   "#16d648",
+   "#ff5a14",
+   "#7a14f0",
+   "#ff1616",
+   "#ffc814"
+  ],
+  "motion": "twinkle",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Midnight Countdown",
+  "category": "New Year's",
+  "favorite": false,
+  "colors": [
+   "#ffb81c",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 60,
+  "direction": "edges-in",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Champagne",
+  "category": "New Year's",
+  "favorite": false,
+  "colors": [
+   "#ffb81c",
+   "#ffd9a0"
+  ],
+  "motion": "twinkle",
+  "speed": 30,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Confetti",
+  "category": "New Year's",
+  "favorite": false,
+  "colors": [
+   "#ffb81c",
+   "#ff2fa0",
+   "#1080ff",
+   "#ffffff",
+   "#16d648"
+  ],
+  "motion": "twinkle",
+  "speed": 65,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Be Mine",
+  "category": "Valentine's Day",
+  "favorite": false,
+  "colors": [
+   "#ff1640",
+   "#ff4fa0",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 14,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Sweetheart",
+  "category": "Valentine's Day",
+  "favorite": false,
+  "colors": [
+   "#ff1640",
+   "#ff4fa0",
+   "#c01aff",
+   "#ff4fa0"
+  ],
+  "motion": "wave",
+  "speed": 10,
+  "direction": "ltr",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 4,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Love Struck",
+  "category": "Valentine's Day",
+  "favorite": false,
+  "colors": [
+   "#ff4fa0",
+   "#ff4fa0",
+   "#ff4fa0",
+   "#ff1030"
+  ],
+  "motion": "twinkle",
+  "speed": 30,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Shamrock",
+  "category": "St. Patrick's Day",
+  "favorite": false,
+  "colors": [
+   "#008a20",
+   "#16d648"
+  ],
+  "motion": "wave",
+  "speed": 25,
+  "direction": "rtl",
+  "arrangement": "repeating",
+  "width": 2,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Pot Of Gold",
+  "category": "St. Patrick's Day",
+  "favorite": false,
+  "colors": [
+   "#16d648",
+   "#ffb81c"
+  ],
+  "motion": "chase",
+  "speed": 30,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Irish Flag",
+  "category": "St. Patrick's Day",
+  "favorite": false,
+  "colors": [
+   "#009a44",
+   "#ffffff",
+   "#ff7900"
+  ],
+  "motion": "still",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "blocks",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Shamrock Shine",
+  "category": "St. Patrick's Day",
+  "favorite": false,
+  "colors": [
+   "#00a032",
+   "#9cff1a",
+   "#ffd21a",
+   "#9cff1a"
+  ],
+  "motion": "wave",
+  "speed": 14,
+  "direction": "ltr",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Easter Egg",
+  "category": "Easter",
+  "favorite": false,
+  "colors": [
+   "#ffa8d8",
+   "#b9a0ff",
+   "#8dffc8",
+   "#fff08a",
+   "#9fd8ff"
+  ],
+  "motion": "toggle",
+  "speed": 10,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Spring Pastels",
+  "category": "Easter",
+  "favorite": false,
+  "colors": [
+   "#ffa8d8",
+   "#fff08a",
+   "#8dffc8",
+   "#9fd8ff",
+   "#b9a0ff"
+  ],
+  "motion": "chase",
+  "speed": 8,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Easter Morning",
+  "category": "Easter",
+  "favorite": false,
+  "colors": [
+   "#ffc878",
+   "#fff08a",
+   "#ffa8d8",
+   "#fff08a"
+  ],
+  "motion": "fade",
+  "speed": 8,
+  "direction": "ltr",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Bouquet",
+  "category": "Mother's Day",
+  "favorite": false,
+  "colors": [
+   "#ff4fa0",
+   "#ff1f6a",
+   "#b47cff",
+   "#ffffff"
+  ],
+  "motion": "twinkle",
+  "speed": 20,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "For Mom",
+  "category": "Mother's Day",
+  "favorite": false,
+  "colors": [
+   "#ff4fa0",
+   "#b47cff",
+   "#ff1f6a",
+   "#b47cff"
+  ],
+  "motion": "wave",
+  "speed": 10,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Remembrance",
+  "category": "Memorial Day",
+  "favorite": false,
+  "colors": [
+   "#e00018",
+   "#ffffff",
+   "#1030ff"
+  ],
+  "motion": "still",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Honor",
+  "category": "Memorial Day",
+  "favorite": false,
+  "colors": [
+   "#e00018",
+   "#ffffff",
+   "#1030ff"
+  ],
+  "motion": "fade",
+  "speed": 5,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Freedom Day",
+  "category": "Juneteenth",
+  "favorite": false,
+  "colors": [
+   "#ff1616",
+   "#ffae1a",
+   "#16d648"
+  ],
+  "motion": "chase",
+  "speed": 14,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 3,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Jubilee",
+  "category": "Juneteenth",
+  "favorite": false,
+  "colors": [
+   "#ff1616",
+   "#ffae1a",
+   "#16d648",
+   "#ffae1a"
+  ],
+  "motion": "wave",
+  "speed": 12,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Dad's Day",
+  "category": "Father's Day",
+  "favorite": false,
+  "colors": [
+   "#1030ff",
+   "#ffffff",
+   "#1030ff",
+   "#5fa0ff"
+  ],
+  "motion": "chase",
+  "speed": 20,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Steady Blue",
+  "category": "Father's Day",
+  "favorite": false,
+  "colors": [
+   "#0a1a8a",
+   "#5fa0ff",
+   "#0a1a8a",
+   "#9fd0ff"
+  ],
+  "motion": "fade",
+  "speed": 8,
+  "direction": "ltr",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Old Glory",
+  "category": "Fourth Of July",
+  "favorite": false,
+  "colors": [
+   "#e00018",
+   "#ffffff",
+   "#1030ff"
+  ],
+  "motion": "chase",
+  "speed": 30,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Fireworks",
+  "category": "Fourth Of July",
+  "favorite": false,
+  "colors": [
+   "#e00018",
+   "#ffffff",
+   "#1030ff"
+  ],
+  "motion": "twinkle",
+  "speed": 70,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Sparkler",
+  "category": "Fourth Of July",
+  "favorite": false,
+  "colors": [
+   "#e00018",
+   "#ffffff",
+   "#1030ff",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 60,
+  "direction": "center-out",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Patriot Wave",
+  "category": "Fourth Of July",
+  "favorite": false,
+  "colors": [
+   "#ff1616",
+   "#ffffff",
+   "#1030ff",
+   "#ffffff"
+  ],
+  "motion": "chase",
+  "speed": 18,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Halloween",
+  "category": "Halloween",
+  "favorite": false,
+  "colors": [
+   "#ff6a00",
+   "#7a14f0"
+  ],
+  "motion": "fade",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Witch's Brew",
+  "category": "Halloween",
+  "favorite": false,
+  "colors": [
+   "#ff6a00",
+   "#7a14f0",
+   "#16d648"
+  ],
+  "motion": "chase",
+  "speed": 25,
+  "direction": "rtl",
+  "arrangement": "repeating",
+  "width": 2,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Haunted House",
+  "category": "Halloween",
+  "favorite": false,
+  "colors": [
+   "#7a14f0",
+   "#16d648"
+  ],
+  "motion": "twinkle",
+  "speed": 20,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Candy Corn",
+  "category": "Halloween",
+  "favorite": false,
+  "colors": [
+   "#ffc814",
+   "#ff6a00",
+   "#ffffff"
+  ],
+  "motion": "wave",
+  "speed": 30,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Haunted Glow",
+  "category": "Halloween",
+  "favorite": false,
+  "colors": [
+   "#ff6a00",
+   "#7a14f0"
+  ],
+  "motion": "chase",
+  "speed": 20,
+  "direction": "bounce",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 4,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Autumn Leaves",
+  "category": "Thanksgiving",
+  "favorite": false,
+  "colors": [
+   "#ff5a00",
+   "#d01010",
+   "#ffb000"
+  ],
+  "motion": "toggle",
+  "speed": 15,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Harvest Glow",
+  "category": "Thanksgiving",
+  "favorite": false,
+  "colors": [
+   "#ff8a00",
+   "#ffb000"
+  ],
+  "motion": "fade",
+  "speed": 8,
+  "direction": "ltr",
+  "arrangement": "gradient",
+  "width": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Cornucopia",
+  "category": "Thanksgiving",
+  "favorite": false,
+  "colors": [
+   "#c01010",
+   "#ff6a00",
+   "#ffb000",
+   "#4a9a10"
+  ],
+  "motion": "still",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 2,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Fireside",
+  "category": "Thanksgiving",
+  "favorite": false,
+  "colors": [
+   "#ff8a00",
+   "#ffb000",
+   "#ff4a00",
+   "#ffb000",
+   "#ff2a00"
+  ],
+  "motion": "twinkle",
+  "speed": 55,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Falling Leaves",
+  "category": "Thanksgiving",
+  "favorite": false,
+  "colors": [
+   "#e01a00",
+   "#ff6a00",
+   "#ffb000",
+   "#ff6a00"
+  ],
+  "motion": "chase",
+  "speed": 8,
+  "direction": "rtl",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 3,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Pumpkin Spice",
+  "category": "Thanksgiving",
+  "favorite": false,
+  "colors": [
+   "#ff6a00",
+   "#ffc878"
+  ],
+  "motion": "fade",
+  "speed": 10,
+  "direction": "ltr",
+  "arrangement": "gradient",
+  "width": 1,
+  "repeats": 4,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ },
+ {
+  "name": "Warm White",
+  "category": "Everyday",
+  "favorite": false,
+  "colors": [
+   "#ffd395"
+  ],
+  "motion": "still",
+  "speed": 40,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 35
+ },
+ {
+  "name": "Birthday Confetti",
+  "category": "Birthday",
+  "favorite": false,
+  "colors": [
+   "#ff2fa0",
+   "#8a2cff",
+   "#00d8ff",
+   "#fff23a"
+  ],
+  "motion": "twinkle",
+  "speed": 45,
+  "direction": "ltr",
+  "arrangement": "repeating",
+  "width": 1,
+  "repeats": 1,
+  "lights": [],
+  "toggleStyle": "blend",
+  "individual": false,
+  "brightness": 100
+ }
+]
