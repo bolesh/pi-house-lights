@@ -22,7 +22,7 @@ If you try a light marked "not yet", please open an issue with what worked and w
 
 ## What You Need
 
-1. A **Raspberry Pi** 3, 4 or 5 with a power supply and a microSD card (8 GB or more). The original app runs on a Pi 5; any of these is plenty.
+1. A **Raspberry Pi** 3, 4 or 5 with a power supply and a microSD card (8 GB or more). The original app runs on a Pi 5; any of these is plenty. A Pi 2 also works (tested on a Pi 2 Model B v1.1 with the 32-bit OS): the install takes longer, then the app runs smoothly. A Pi 1 or Pi Zero (first version) cannot run it.
 2. **Raspberry Pi OS Lite** (64-bit is best). No screen or keyboard is needed.
 3. Lights from the list above, on the **same home network** as the Pi.
 4. A phone or computer to open the app.
