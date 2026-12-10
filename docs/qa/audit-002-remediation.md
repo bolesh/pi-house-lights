@@ -2,7 +2,11 @@
 
 Response to "Pi House Lights: Independent QA Audit #002". Each finding was checked against the code (and, for Tuya and WLED, against tinytuya's source and the WLED JSON API documentation) before anything was changed.
 
-Code commits: **87bc52a** (the fixes, on top of f19de11) and a follow-up commit with two fixes found by the first Linux run (see "Found By The Linux Run"). This report is in the follow-up commit.
+Code commits, on top of f19de11:
+1. **87bc52a:** the fixes.
+2. **033c605, 4b5f76e and d85bfc9:** problems found by the Linux runs (see "Found By The Linux Run").
+
+This report is in the commit after d85bfc9. GitHub Actions run 48587290702 on d85bfc9 passed every job.
 
 **This is not a production-ready claim.** Nothing was run on a Raspberry Pi, a WLED controller or a Tuya light. The hardware checklist is [docs/hardware-acceptance-tests.md](../hardware-acceptance-tests.md); every item is Not Run.
 
@@ -20,6 +24,7 @@ Code commits: **87bc52a** (the fixes, on top of f19de11) and a follow-up commit 
 | WLED-005 | Response structure not validated | Confirmed | FIXED; HARDWARE TEST REQUIRED |
 | TUYA-010 (new, found during this work) | 3.5 replies never matched | Confirmed from tinytuya's source | FIXED; HARDWARE TEST REQUIRED |
 | PI-008 (new, found by the Linux run) | The installer's test step could not run on Node 22 | Confirmed on GitHub Actions | FIXED |
+| PI-009 (new, found by the Linux run) | Every update took the running app for "another program" on its port | Confirmed on GitHub Actions | FIXED; HARDWARE TEST REQUIRED |
 
 ## Findings
 
@@ -197,7 +202,11 @@ The first GitHub Actions run (87bc52a) found two problems that Windows (Node 26)
 1. **PI-008: the installer's tests never ran on Node 22.** `node --test app/test/` fails on Node 22 ("Cannot find module .../app/test"): from Node 21, the arguments after `--test` are file patterns, and a folder is not one. Node 20 and 26 accept it. The installer installs Node 22, so on a fresh Pi it would always have stopped at "Some tests failed". This was already the case after audit 001.
    1. Fix: `node --test app/test/*.test.mjs` (the shell lists the files), in `setup/install.sh`, the CI workflow, README.md, AGENTS.md and the docs.
    2. Regression test: `install.test.mjs` fails if the installer passes a folder.
-2. **The Govee finder tests were cancelled on Linux with Node 20** ("Promise resolution is still pending but the event loop has already resolved", 8 tests). The finder's 1.5-second waits use `unref` timers on purpose (they must not keep the app running), and in the tests nothing else held the process open.
+2. **PI-009: every update stopped at step 3.** The port check ran `ss -ltnp` as the normal user. The service has one capability (CAP_NET_BIND_SERVICE, for port 80), and Linux hides the process details of such a process from ordinary users, even the same user. So `ss` could not name the service's process, and the app's own port looked like another program's. Fresh installs worked; every update was refused.
+   1. Fix: `sudo ss -ltnpH`. The installer already uses sudo.
+   2. Regression tests: `install.test.mjs` checks for it, and the GitHub Actions installer run updates a running install (check 5).
+3. **ShellCheck** (info SC2012, two lines): backup folders are now listed with `find` instead of `ls`.
+4. **The Govee finder tests were cancelled on Linux with Node 20** ("Promise resolution is still pending but the event loop has already resolved", 8 tests). The finder's 1.5-second waits use `unref` timers on purpose (they must not keep the app running), and in the tests nothing else held the process open.
    1. Fix in the test file only: an interval holds the process open until the finder tests end.
    2. The app code is unchanged.
 
@@ -214,12 +223,20 @@ The first GitHub Actions run (87bc52a) found two problems that Windows (Node 26)
    3. `systemd-analyze verify` on the generated service file, plus a check that verify fails a broken one.
    4. The real installer scenario above (`.github/installer-test.sh`).
 
-   Results for 87bc52a:
-   1. Node 20: 173 passed and 8 cancelled (the finder tests above), and every audit 002 test passed.
-   2. Node 22: could not start (PI-008).
-   3. The later steps (ShellCheck, systemd-analyze, the installer run) did not run, because the test step failed first.
+   Results:
+   1. **87bc52a:** Node 20: 173 passed and 8 cancelled (the finder tests), and every audit 002 test passed. Node 22: could not start (PI-008).
+   2. **033c605:** tests passed on Node 20 and 22; ShellCheck reported SC2012 twice.
+   3. **4b5f76e:** tests, ShellCheck and systemd-analyze passed on both versions. Installer checks 1 to 4 passed; check 5 found PI-009.
+   4. **d85bfc9 (run 48587290702):** every job passed. Node 20.x and Node 22.23.5 on ubuntu-latest each ran 178 tests (178 passed, 0 failed, 0 skipped). `bash -n`, ShellCheck 0.11.0 and `systemd-analyze verify` passed, and verify failed a broken service file as it should. All 7 installer checks passed:
+      1. A taken required port stops the install with nothing changed.
+      2. A fresh install on 8090, 80 and 8092, with an impostor on 8092 not taken for the app. `/api/health` is refused from the network, and the page still opens.
+      3. Permissions: data 700, data files with no group or other access, service file 644 root.
+      4. Code changed in the git folder plus a restart: the checked copy keeps running.
+      5. A good update, with a backup and the previous copy kept.
+      6. A broken update goes back by itself: previous version running, data restored, `last-good-version` unchanged, nothing secret printed.
+      7. Uninstall: service gone, data kept.
 
-   **The run for the follow-up commit was not available to the author when this report was written; check the repository's Actions tab.** Node 20 and 22 were not run locally (no Linux or older Node on the PC).
+   GitHub's Ubuntu machine is not a Raspberry Pi: it runs x86-64, a newer systemd and has no lights.
 5. **Changed existing tests, and why:**
    1. `drivers.test.mjs`:
       1. The WLED test uses the docs-shaped fixture, and its POST bodies include `"v": true` (WLED-005).
@@ -234,7 +251,7 @@ The first GitHub Actions run (87bc52a) found two problems that Windows (Node 26)
       1. The service path is now `release/current`.
       2. The script test checks `/api/health` readiness, no longer `/api/session`.
    5. Tests building Wled or TuyaLight directly pass a fixed test home, so they do not depend on the test computer's own network.
-   6. `finder.test.mjs`: holds the process open while it runs (see Found By The Linux Run, item 2). No assertion changed.
+   6. `finder.test.mjs`: holds the process open while it runs (see Found By The Linux Run, item 4). No assertion changed.
 6. **New dependencies:** none. GitHub Actions uses `actions/checkout` and `actions/setup-node` for testing only.
 
 ## Remaining security concerns
