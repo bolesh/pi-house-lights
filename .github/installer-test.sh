@@ -67,7 +67,7 @@ V2="$(short)"
 bash setup/install.sh | tee /tmp/out5.txt
 [ "$(cat data/last-good-version)" = "$V2" ] || fail "last-good-version is not $V2"
 [ "$(cat release/previous/VERSION)" = "$V1" ] || fail "release/previous is not $V1"
-B="$(ls -1d data/backups/before-update-* | tail -1)"
+B="$(find data/backups -mindepth 1 -maxdepth 1 -type d -name 'before-update-*' | sort | tail -1)"
 [ -d "$B/app" ] && [ -f "$B/$SERVICE.service" ] || fail "the backup lacks the data or the old service file"
 grep -q "8092" "$B/$SERVICE.service" || fail "the backed-up service file is not the old one"
 pass "updated to $V2"

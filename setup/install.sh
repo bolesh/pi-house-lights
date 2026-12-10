@@ -138,7 +138,7 @@ mkdir -p "$BACKUP"
 [ -n "$(ls -A "$DATA/app" 2>/dev/null)" ] && cp -a "$DATA/app" "$BACKUP/app"
 [ -n "$HAD_UNIT" ] && cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"
 echo "Your data is copied to data/backups/$(basename "$BACKUP") (the app was stopped, so the copy is complete)."
-ls -1d "$DATA"/backups/before-update-* 2>/dev/null | head -n -5 | while read -r old; do rm -rf "$old"; done # keep the last 5
+find "$DATA/backups" -mindepth 1 -maxdepth 1 -type d -name 'before-update-*' | sort | head -n -5 | while read -r old; do rm -rf "$old"; done # keep the last 5
 rm -rf "$RELEASES/previous"
 [ -d "$RELEASES/current" ] && mv "$RELEASES/current" "$RELEASES/previous"
 mv "$NEXT" "$RELEASES/current"
