@@ -1,6 +1,6 @@
 # Wi-Fi Lights (Tuya / Smart Life)
 
-Many Wi-Fi light strands are built on Tuya, even when the box shows another brand (Lumary, and many lights that use the Smart Life or Tuya Smart app). The app can run them on your home network, with no cloud, once it knows three things about each light:
+Many Wi-Fi light strands are built on Tuya, even when the box shows another brand (Lumary, and many lights that use the Smart Life or Tuya Smart app). The app can run **some** of them on your home network, with no cloud, once it knows three things about each light:
 
 1. **Device ID**, like `bf1234567890abcdefgh`
 2. **Local Key**, 16 letters, numbers or symbols. It is the light's password on your network.
@@ -8,7 +8,10 @@ Many Wi-Fi light strands are built on Tuya, even when the box shows another bran
 
 Plus the light's **IP address** on your network.
 
-**Limits (for now):** the whole strand shows one color at a time (the app steps through a theme's colors, one every 3 seconds). This driver has been tested against a pretend light but not yet on a real one. If you try it, please open an issue with your results.
+**Limits (for now):**
+1. The whole strand shows one color at a time (the app steps through a theme's colors, one every 3 seconds). A black step switches the strand off, and the next color switches it back on.
+2. **Only lights with Tuya's common light settings work:** data point 20 (on / off), 21 (mode, set to `colour`) and 24 (color as hue, saturation and value). Most color bulbs and strands made in the last few years use these, but not all. When you test a light, the app asks it which data points it has; if 20 and 24 are missing it says so and sends it nothing. Other layouts (for example 1 / 2 / 5, used by older lights) are not supported yet. tinytuya's wizard (below) lists each light's data points if you want to check first.
+3. **Not yet tried on a real light**, on any of the protocol versions (3.3, 3.4, 3.5). It is built from the tinytuya project's protocol code and tested against pretend lights and hand-made test messages. If you try it, please open an issue with your results, including the protocol version.
 
 ## Getting The Local Key
 
@@ -37,9 +40,10 @@ The key changes if the light is removed from the app and added again. If a light
 4. Save, then **Test** > Basics: On, Dim, Full Brightness, All Red, Off.
 
 If Basics fails:
-1. "did not accept the Local Key": the key or the version is wrong. Try the other versions first.
-2. "not responding": the IP address is wrong, the light is off at the plug, or it is on a different network than the Pi. Many routers have a "guest" or "IoT" network that cannot reach other devices.
-3. Close the Smart Life app on your phone while testing: some lights only take one connection at a time.
+1. "did not accept the Local Key", "refused the command" or "reply could not be trusted": the key or the version is wrong. Try the other versions first.
+2. "uses other data points": this light does not use Tuya's common light settings (see Limits).
+3. "not responding": the IP address is wrong, the light is off at the plug, or it is on a different network than the Pi. Many routers have a "guest" or "IoT" network that cannot reach other devices.
+4. Close the Smart Life app on your phone while testing: some lights only take one connection at a time.
 
 ## Credits
 

@@ -23,7 +23,7 @@ async function rig(t, login = true) {
   const server = makeServer({ store, director, auth, outages, lights, devicesChanged, house: () => '{"views":[]}', ...clock, log: (...a) => logs.push(a) });
   const d = new Proxy({}, { get: (_, id) => lights.pretendOnes[id] });
   await new Promise((r) => server.listen(0, "127.0.0.1", r)); t.after(() => { server.closeAllConnections(); server.close(); });
-  const x = { dir, store, auth, director, d, c, logs, cookie: "", port: server.address().port };
+  const x = { dir, store, auth, code: auth.setupCode, director, d, c, logs, cookie: "", port: server.address().port };
   x.call = (method, path, body, headers = {}, raw) => new Promise((ok, no) => {
     const r = request({ port: x.port, host: "127.0.0.1", method, path, headers: { ...(body !== undefined && { "Content-Type": "application/json" }), ...(x.cookie && { Cookie: x.cookie }), ...headers } }, (res) => {
       let s = ""; res.on("data", (q) => (s += q));
@@ -33,7 +33,7 @@ async function rig(t, login = true) {
   });
   x.get = (p, h) => x.call("GET", p, undefined, h); x.post = (p, b = {}, h, raw) => x.call("POST", p, b, h, raw);
   x.id = (n) => store.themes().find((q) => q.name === n).id;
-  if (login) x.cookie = (await x.post("/api/create", { password: "longenough" })).set.split(";")[0];
+  if (login) x.cookie = (await x.post("/api/create", { password: "longenough", code: x.code })).set.split(";")[0];
   return x;
 }
 test("web: only home addresses and home names", () => {
@@ -54,10 +54,10 @@ test("web: nothing without a login", async (t) => {
 test("web: create once, log in, log out, change and log out all", async (t) => {
   const x = await rig(t, false);
   assert.equal((await x.post("/api/login", { password: "longenough" })).json.code, "NONE");
-  assert.equal((await x.post("/api/create", { password: "short" })).code, 400);
-  const made = await x.post("/api/create", { password: "longenough" });
+  assert.equal((await x.post("/api/create", { password: "short", code: x.code })).code, 400);
+  const made = await x.post("/api/create", { password: "longenough", code: x.code });
   assert.equal(made.code, 200); assert.match(made.set, /^lights=[\w-]{43}; HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+$/); assert.ok(!made.text.includes(made.set.slice(7, 50)));
-  assert.equal((await x.post("/api/create", { password: "somethingelse" })).code, 409);
+  assert.equal((await x.post("/api/create", { password: "somethingelse", code: x.code })).code, 409);
   x.cookie = made.set.split(";")[0]; assert.equal((await x.get("/api/session")).json.loggedIn, true); assert.equal((await x.get("/api/state")).code, 200);
   const one = x.cookie; x.cookie = "";
   const two = (await x.post("/api/login", { password: "longenough" })).set.split(";")[0];
@@ -70,8 +70,15 @@ test("web: create once, log in, log out, change and log out all", async (t) => {
   x.cookie = (await x.post("/api/login", { password: "another one" })).set.split(";")[0];
   await x.post("/api/logout-all"); assert.equal((await x.get("/api/state")).code, 401);
 });
-test("web: the first password can only be created in the first hour", async (t) => {
-  const x = await rig(t, false); x.c.now += 3601000; assert.equal((await x.post("/api/create", { password: "longenough" })).code, 403); x.c.now -= 2000; assert.equal((await x.post("/api/create", { password: "longenough" })).code, 200);
+test("web: the first password needs the setup code from the Pi, at any time after starting", async (t) => {
+  const x = await rig(t, false);
+  assert.match(x.code, /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+  assert.equal((await x.post("/api/create", { password: "longenough" })).json.code, "CODE");
+  assert.equal((await x.post("/api/create", { password: "longenough", code: "AAAA-AAAA" })).json.code, "CODE");
+  x.c.now += 30 * 86400000; // no time limit any more: the code is what protects it
+  const ok = await x.post("/api/create", { password: "longenough", code: x.code.toLowerCase().replace("-", " ") }); // typed loosely still works
+  assert.equal(ok.code, 200);
+  assert.equal((await x.post("/api/create", { password: "longenough", code: x.code })).code, 409);
 });
 test("web: too many wrong passwords have to wait", async (t) => {
   const x = await rig(t); x.cookie = "";

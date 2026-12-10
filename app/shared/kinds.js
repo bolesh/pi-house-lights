@@ -25,7 +25,7 @@ export const KINDS = {
   },
   wled: {
     name: "WLED", most: 300, paint: "bulbs",
-    help: "A strand run by a WLED controller (ESP32 or ESP8266). The app sends it colors over your network, so nothing has to be changed in WLED.",
+    help: "A strand run by a WLED controller (ESP32 or ESP8266). The app sends it colors over your network. In WLED, Config > Sync Interfaces > Receive UDP Realtime must be on.",
     fields: [
       { key: "host", label: "Address", placeholder: "192.168.1.50 or wled-roof.local", max: 253, test: (v) => HOST.test(v),
         bad: "Type the WLED controller's address: its IP address (like 192.168.1.50) or its name (like wled-roof.local).",
@@ -34,7 +34,7 @@ export const KINDS = {
   },
   tuya: {
     name: "Wi-Fi Light (Tuya / Smart Life)", most: 300, paint: "one",
-    help: "Many Wi-Fi lights (Smart Life, Tuya and brands built on them, like Lumary) can be run on your network with three things from the Tuya developer site. The whole strand shows one color at a time.",
+    help: "Some Wi-Fi lights built on Tuya (Smart Life and brands like Lumary) can be run on your network with three things from the Tuya developer site. Only lights with Tuya's common light settings work (the app checks when you test it), and the whole strand shows one color at a time.",
     fields: [
       { key: "device", label: "Device ID", placeholder: "bf1234567890abcdefgh", max: 32, test: (v) => /^[a-z0-9]{10,32}$/i.test(v),
         bad: "Type the light's Device ID: 10 to 32 letters and numbers.",
@@ -70,5 +70,12 @@ export function cleanKind(x, old = null) {
 export function forPage(d) {
   const k = KINDS[d.driver], out = { ...d };
   for (const f of k?.fields ?? []) if (f.secret) { delete out[f.key]; out["has" + f.key[0].toUpperCase() + f.key.slice(1)] = !!d[f.key]; }
+  return out;
+}
+
+/** A light with its secrets left out (the backup download). */
+export function noSecrets(d) {
+  const k = KINDS[d.driver], out = { ...d };
+  for (const f of k?.fields ?? []) if (f.secret) delete out[f.key];
   return out;
 }

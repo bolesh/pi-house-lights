@@ -14,8 +14,8 @@ Run your house's holiday lights from a Raspberry Pi: themes, schedules, holidays
 | Kind | Status |
 |---|---|
 | Govee lights with **LAN Control** (Permanent Outdoor, string and strip lights) | Runs every night on the strands this app was first built for (Govee Pro Outdoor, H706C) |
-| **WLED** controllers (ESP32 / ESP8266 with any WS2812-style strand) | Built and tested against a pretend controller; not yet tried on a real one |
-| **Tuya / Smart Life** Wi-Fi lights (including brands built on Tuya, such as Lumary) | One color at a time. Built and tested against a pretend light; not yet tried on a real one. Needs a key from Tuya's free developer site: see [Wi-Fi Lights (Tuya)](docs/tuya-lights.md) |
+| **WLED** controllers (ESP32 / ESP8266 with any WS2812-style strand) | Built and tested against a pretend controller; not yet tried on a real one. In WLED, Config > Sync Interfaces > Receive UDP Realtime must be on |
+| **Tuya / Smart Life** Wi-Fi lights that use Tuya's common light settings (data points 20, 21 and 24; not every Tuya light does) | One color at a time. Built and tested against a pretend light; not yet tried on a real one, on any protocol version. Needs a key from Tuya's free developer site: see [Wi-Fi Lights (Tuya)](docs/tuya-lights.md) |
 | Something else | An AI can help you add it: see [Teach The App A New Light](docs/teach-a-new-light.md) |
 
 If you try a light marked "not yet", please open an issue with what worked and what did not.
@@ -43,9 +43,9 @@ If you try a light marked "not yet", please open an issue with what worked and w
        cd pi-house-lights
        bash setup/install.sh
 
-   It installs Node.js if needed, checks the app, sets it to start at boot and starts it. It takes a few minutes the first time.
-5. **Open the app** on your phone: `http://<hostname>.local` (like `http://lights.local`). If that name does not work on your phone, use the `http://<ip>:8090` address the script printed.
-6. **Create your password** (within an hour of starting the app).
+   It installs Node.js if needed, checks the app, sets it to start at boot, starts it and waits until it answers. It takes a few minutes the first time. At the end it shows the addresses that work and a **setup code**, like `K7QM-2XPA`.
+5. **Open the app** on your phone: `http://<hostname>.local` (like `http://lights.local`). If that name does not work on your phone, use another address the script printed.
+6. **Create your password** with the setup code. Only someone who can see the Pi's screen or log in to it has the code, so nobody else on your network can take the app over before you do. To see the code again: `cat data/app/setup-code.txt` (in the pi-house-lights folder).
 7. **Add your first light:** Settings > Devices > Add A Light. Then tap **Test** and walk through the test kit.
 8. **Set your town** for sunset times: Settings > General > Location For Sunset.
 
@@ -61,24 +61,30 @@ Open <http://localhost:8090>. With `--pretend`, every light is a pretend one, so
 
 ## Everyday Use
 
-1. **Update:** `cd ~/pi-house-lights && git pull && bash setup/install.sh`. Your themes, schedules and lights are kept (they live in `data/app`, which updates never touch).
-2. **Back up:** Settings > General > Backup downloads everything as one file.
-3. **See what the app is doing:** `journalctl -u pi-house-lights -f` (Ctrl+C to stop watching).
-4. **Restart it:** `sudo systemctl restart pi-house-lights`.
-5. **Forgot the password:** `node app/tools/reset-password.mjs data/app`, then restart the app and create a new one.
-6. **Remove it:** `bash setup/uninstall.sh` (keeps your data; delete the folder to remove everything).
+1. **Update:** `cd ~/pi-house-lights && git pull && bash setup/install.sh`. Your themes, schedules and lights are kept (they live in `data/app`, which updates never replace). Before each update the script copies `data/app` to `data/backups/before-update-<date>` (it keeps the last 5).
+2. **If an update does not work:** the script says so and prints the command to go back to the version that last worked, like `git checkout 1a2b3c4 && bash setup/install.sh`. If the tests fail, it stops before touching the running app. To also bring back your data as it was before the update: `sudo systemctl stop pi-house-lights`, then `rm -rf data/app && cp -a data/backups/before-update-<date> data/app`, then `bash setup/install.sh`.
+3. **Back up:** Settings > General > Backup downloads your themes, groups, schedules and lights as one file. Wi-Fi (Tuya) Local Keys are left out of it, so the file is safe to keep anywhere; the Pi's own daily backups (`data/app/backups`, 30 days) keep them.
+4. **See what the app is doing:** `journalctl -u pi-house-lights -f` (Ctrl+C to stop watching).
+5. **Restart it:** `sudo systemctl restart pi-house-lights`.
+6. **Forgot the password:** `node app/tools/reset-password.mjs data/app`, then `sudo systemctl restart pi-house-lights`, and create a new one with the new setup code (`cat data/app/setup-code.txt`).
+7. **Remove it:** `bash setup/uninstall.sh` (keeps your data; delete the folder to remove everything).
 
 ## Help
 
-1. **The page does not open:** check that the phone is on the same network as the Pi (not a guest network), then try the `http://<ip>:8090` address. `sudo systemctl status pi-house-lights` shows whether the app is running.
+1. **The page does not open:** check that the phone is on the same network as the Pi (not a guest network), then try the `http://<ip>:8090` address. `sudo systemctl status pi-house-lights` shows whether the app is running. A phone on a different home network than the Pi (some mesh systems make one) is refused: see Safety And Privacy, item 2.
 2. **A light says Not Responding:** check that it has power and is on the same network. For Govee, LAN Control must be on in the Govee Home app. For WLED and Tuya, check the address in Settings > Devices (giving the light a fixed address in your router stops it from changing).
 3. **The colors are in the wrong place or the wrong order:** run the test kit (Settings > Devices > Test). It finds the bulb count, which end is bulb 1 and where the strand hangs.
 
 ## Safety And Privacy
 
-1. The app only answers devices on your home network, and everything except the first page needs your password. Do not open a port for it on your router: it is not built to be on the internet.
-2. The page is plain `http` (no padlock), which is normal for a device on a home network.
-3. Nothing is sent to any outside service, except a city lookup when you type your town for sunset times (Open-Meteo, no account).
+1. **Only your home network.** The app answers the Pi itself and devices on the same networks as the Pi (the ones its Wi-Fi and Ethernet are on), and refuses everyone else, including other private networks and VPNs. It also refuses pages that reach it by an outside name (so a website cannot point its own name at the Pi). Do not open a port for it on your router: it is not built to be on the internet.
+2. **Another home network or a VPN** you trust can be added by hand: edit `/etc/systemd/system/pi-house-lights.service`, add `--allow 10.8.0.0/24` (your network) to the end of the `ExecStart` line, then `sudo systemctl daemon-reload && sudo systemctl restart pi-house-lights`. Only private networks (10.x, 172.16-31.x, 192.168.x) are accepted. A web proxy on the Pi itself counts as the Pi, so if you put one in front of the app, the proxy decides who gets in.
+3. **Password and setup code.** Everything except the login page needs your password. The first password needs the setup code from the Pi. Five wrong tries in a row means a one-minute wait.
+4. **Plain `http`, no padlock.** The password and the login cookie travel unencrypted on your home network, like most home devices (printers, routers, smart plugs). Anyone who can watch your Wi-Fi traffic could see them, so use a Wi-Fi password, do not run the app on a guest or public network, and use a password you do not use anywhere else. HTTPS is not built in: a home device cannot get a certificate phones trust without a domain name and an outside service, and a self-made one shows a warning on every phone.
+5. **Staying logged in.** A phone or computer stays logged in while it is used; one that has not opened the app for 180 days must log in again. Settings > General > Password > Log Out All Devices ends every login at once.
+6. **Lights.** The app only sends commands to lights at private home addresses, checked on the address a light's name really points to.
+7. **Secrets.** A Wi-Fi light's Local Key is never sent to the page and is left out of the Backup download. On the Pi, the app's files are readable only by your user, and the service runs with only the rights it needs (see `setup/service.mjs`).
+8. Nothing is sent to any outside service, except a city lookup when you type your town for sunset times (Open-Meteo, no account).
 
 ## For Developers
 

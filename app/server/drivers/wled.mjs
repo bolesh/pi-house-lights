@@ -1,35 +1,66 @@
 // WLED driver: a strand run by a WLED controller (https://kno.wled.ge). Not yet tried on a real controller.
 // Power goes through WLED's JSON API (HTTP); colors go out as UDP realtime packets (DNRGB, port 21324), one color per bulb.
-// WLED shows realtime colors for a few seconds after the last packet, then goes back to its own effect; the app sends every 120 ms while playing.
-// Brightness is applied to the colors here, and WLED's own brightness is set to full when the app turns it on, so the app's level is the only one.
+// WLED shows realtime colors until HOLD_S seconds after the last packet, then goes back to its own effect; the app sends every 120 ms while playing.
+// Brightness is applied to the colors here, and WLED's own brightness is set to full when the app turns it on (runtime state only: nothing is
+// saved to a preset), so the app's level is the only one. In WLED, Config > Sync Interfaces > Receive UDP Realtime must be on.
+// UDP has no reply, so a sent packet does not prove the bulbs show it: while playing, the driver also asks WLED for its state every CHECK_MS,
+// and a controller that does not answer is reported as not responding.
 import { createSocket } from "node:dgram";
+import { lightAddress } from "../network.mjs";
 
-const PORT = 21324, DNRGB = 4, HOLD_S = 5, PER_PACKET = 489; // 489 LEDs fit one packet (WLED's limit)
+const PORT = 21324, DNRGB = 4, HOLD_S = 5, PER_PACKET = 489; // 489 LEDs fit one packet (WLED's documented limit)
+const MAX_REPLY = 64 * 1024, CHECK_MS = 15000, ADDRESS_MS = 60000;
 
-/** host: IP address or name. bulbs: how many LEDs the app sends. http(url, options) and udp(bytes) are passed in by tests. */
+/** Reads at most max bytes of a fetch reply; more is an error (a broken or hostile device cannot fill the Pi's memory). */
+export async function readCapped(r, max = MAX_REPLY) {
+  if (+r.headers?.get?.("content-length") > max) throw new Error("WLED's reply is too big.");
+  if (!r.body?.getReader) { const t = await r.text(); if (t.length > max) throw new Error("WLED's reply is too big."); return t; }
+  const rd = r.body.getReader(), parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read(); if (done) break;
+    if ((n += value.length) > max) { rd.cancel().catch(() => {}); throw new Error("WLED's reply is too big."); }
+    parts.push(value);
+  }
+  return Buffer.concat(parts).toString("utf8");
+}
+
+/** host: IP address or name. bulbs: how many LEDs the app sends. http(url, options), udp(bytes, ip) and lookup are passed in by tests. */
 export class Wled {
-  #host; #bulbs; #level = 100; #http; #udp; #sock = null;
-  constructor(host, { bulbs, http = fetch, udp = null }) {
-    this.#host = host; this.#bulbs = bulbs; this.#http = http;
-    this.#udp = udp ?? ((b) => new Promise((ok, no) => { this.#sock ??= createSocket("udp4"); this.#sock.send(b, PORT, this.#host, (e) => (e ? no(e) : ok())); }));
+  #host; #bulbs; #level = 100; #http; #udp; #sock = null; #lookup; #now; #ip = null; #ipAt = -Infinity; #checked = -Infinity;
+  constructor(host, { bulbs, http = fetch, udp = null, lookup, now = () => Date.now() }) {
+    this.#host = host; this.#bulbs = bulbs; this.#http = http; this.#lookup = lookup; this.#now = now;
+    this.#udp = udp ?? ((b, ip) => new Promise((ok, no) => { this.#sock ??= createSocket("udp4").on("error", () => {}); this.#sock.send(b, PORT, ip, (e) => (e ? no(e) : ok())); }));
+  }
+  /** The checked home address. A name is looked up again every minute (the router may move it); every answer is checked again. */
+  async #address(fresh = false) {
+    if (fresh || !this.#ip || this.#now() - this.#ipAt > ADDRESS_MS) { this.#ip = await lightAddress(this.#host, { lookup: this.#lookup }); this.#ipAt = this.#now(); }
+    return this.#ip;
   }
   async #json(body) {
-    const r = await this.#http(`http://${this.#host}/json/state`, { method: body ? "POST" : "GET", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(4000) });
+    const ip = await this.#address();
+    let r;
+    try {
+      r = await this.#http(`http://${ip}/json/state`, { method: body ? "POST" : "GET", redirect: "manual", headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(4000) });
+    } catch (e) { this.#ip = null; throw new Error(e?.name === "TimeoutError" || /fetch failed|network|abort/i.test(e?.message) ? "not responding" : "not responding (" + e?.message + ")"); }
+    if (r.status >= 300 && r.status < 400) throw new Error("WLED answered with a redirect, which the app does not follow.");
     if (!r.ok) throw new Error("WLED answered " + r.status);
-    return r.json();
+    let j; try { j = JSON.parse(await readCapped(r)); } catch (e) { throw new Error(/too big/.test(e.message) ? e.message : "WLED's reply could not be read."); }
+    if (!j || typeof j !== "object" || Array.isArray(j)) throw new Error("WLED's reply could not be read.");
+    this.#checked = this.#now();
+    return j;
   }
-  async setPower(on) {
-    try { await this.#json(on ? { on: true, bri: 255 } : { on: false }); } catch (e) { throw new Error(e?.name === "TimeoutError" || /fetch failed/i.test(e?.message) ? "not responding" : e.message); }
-  }
+  /** Off also ends realtime mode ("live": false), so the strand goes dark at once instead of holding the last colors. */
+  async setPower(on) { await this.#json(on ? { on: true, bri: 255 } : { on: false, live: false }); }
   async setBrightness(v) { this.#level = Math.min(100, Math.max(1, v)); }
   async setColors(colors) {
     if (colors.length !== this.#bulbs) throw new Error(`Expected ${this.#bulbs} colors, got ${colors.length}.`);
-    const k = this.#level / 100;
+    if (this.#now() - this.#checked > CHECK_MS) await this.#json(); // it answers, or the light is reported as not responding
+    const ip = await this.#address(), k = this.#level / 100;
     for (let start = 0; start < colors.length; start += PER_PACKET) {
       const part = colors.slice(start, start + PER_PACKET), b = Buffer.alloc(4 + part.length * 3);
       b[0] = DNRGB; b[1] = HOLD_S; b.writeUInt16BE(start, 2);
       part.forEach((c, i) => { for (let j = 0; j < 3; j++) b[4 + i * 3 + j] = Math.round(c[j] * k); });
-      await this.#udp(b);
+      await this.#udp(b, ip);
     }
   }
   /** What WLED reports: { on }, or null when it does not answer. */

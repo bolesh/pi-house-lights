@@ -105,25 +105,25 @@ test("everything survives a restart, and settings are checked", () => {
 test("login: created once, device remembered across restarts, log out one or all", async () => {
   const d = dir(), a = new Auth(d); assert.ok(!a.hasPassword); await assert.rejects(a.login("whatever1"), { code: "NONE" });
   for (const bad of ["short", "", null, "x".repeat(201)]) await assert.rejects(a.create(bad), { code: "BAD" });
-  const both = await Promise.allSettled([a.create("first password"), a.create("second password")]); assert.deepEqual(both.map((x) => x.status), ["fulfilled", "rejected"]);
-  const t1 = both[0].value; await assert.rejects(a.create("another one"), { code: "EXISTS" });
+  const both = await Promise.allSettled([a.create("first password", a.setupCode), a.create("second password", a.setupCode)]); assert.deepEqual(both.map((x) => x.status), ["fulfilled", "rejected"]);
+  const t1 = both[0].value; await assert.rejects(a.create("another one", a.setupCode), { code: "EXISTS" });
   const b = new Auth(d); assert.ok(b.isLoggedIn(t1)); const t2 = await b.login("first password"); for (const bad of ["", null, undefined, "x", t1 + "x"]) assert.ok(!b.isLoggedIn(bad));
   b.logout(t1); assert.deepEqual([b.isLoggedIn(t1), b.isLoggedIn(t2)], [false, true]); b.logoutAll(); assert.ok(!b.isLoggedIn(t2)); assert.ok(new Auth(d).hasPassword);
   const raw = readFileSync(join(d, "login.json"), "utf8"); for (const x of ["first password", t1, t2]) assert.ok(!raw.includes(x));
 });
 test("login: five wrong tries means a wait, even all at once, and the right one clears it", async () => {
-  let now = 0; const a = new Auth(dir(), { now: () => now }); const t = await a.create("the password");
+  let now = 0; const a = new Auth(dir(), { now: () => now }); const t = await a.create("the password", a.setupCode);
   for (let i = 0; i < 4; i++) await assert.rejects(a.login("wrong"), { code: "WRONG" }); await a.login("the password");
   const many = await Promise.allSettled(Array.from({ length: 12 }, () => a.login("guess"))); assert.ok(many.every((x) => x.status === "rejected")); assert.equal(many.filter((x) => x.reason.code === "WAIT").length >= 7, true);
   await assert.rejects(a.login("the password"), { code: "WAIT" }); assert.ok(a.isLoggedIn(t)); now = 60001; await assert.rejects(a.login("wrong"), { code: "WAIT" }); now = 130000; await a.login("the password"); await assert.rejects(a.login("wrong"), { code: "WRONG" });
 });
 test("login: changing the password needs the current one and logs out other devices", async () => {
-  const a = new Auth(dir()), t1 = await a.create("the password"), t2 = await a.login("the password");
+  const a = new Auth(dir()), t1 = await a.create("the password", a.setupCode), t2 = await a.login("the password");
   await assert.rejects(a.change("nope", "the password", "new password"), { code: "LOGIN" }); await assert.rejects(a.change(t1, "wrong", "new password"), { code: "WRONG" }); await assert.rejects(a.change(t1, "the password", "short"), { code: "BAD" });
   await a.change(t1, "the password", "new password"); assert.deepEqual([a.isLoggedIn(t1), a.isLoggedIn(t2)], [true, false]); await assert.rejects(a.login("the password"), { code: "WRONG" }); await a.login("new password");
 });
 test("login: not in backups, a damaged file never reopens the create screen, reset keeps themes", async () => {
-  const { d, s } = rig(), a = new Auth(d); await a.create("the password"); s.daily();
+  const { d, s } = rig(), a = new Auth(d); await a.create("the password", a.setupCode); s.daily();
   for (const f of readdirSync(join(d, "backups"))) assert.ok(!readFileSync(join(d, "backups", f), "utf8").includes("salt"));
   execFileSync(process.execPath, [fileURLToPath(new URL("../tools/reset-password.mjs", import.meta.url)), d]); assert.ok(!existsSync(join(d, "login.json")) && existsSync(join(d, "app.json"))); assert.ok(!new Auth(d).hasPassword);
   for (const bad of ["{broken", "{}", "null"]) { writeFileSync(join(d, "login.json"), bad); assert.throws(() => new Auth(d), bad); }
