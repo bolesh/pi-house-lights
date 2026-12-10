@@ -40,14 +40,15 @@ THE DRAWING
 3. Draw each side as if I am standing facing it. So on the Left Side the front of the house is on the right, on the Back the left side is on the right, and on the Right Side the front is on the left.
 4. Shapes are ["letter", "x,y x,y x,y ..."]: the points go around the outline of one flat shape. Later shapes are drawn on top of earlier ones, so draw walls first, then roofs, then doors and windows.
 5. Letters: r roof, w siding, b board and batten, l wall in shadow (a set-back wall or chimney), o garage door, e door, t trim, k porch shade, d window, q small window, i tall window, s sliding door. Use d, q, i and s for windows (no lit windows).
-6. Keep it simple: walls, roof sections, garage doors, doors, windows, a porch or chimney if there is one. Skip plants, cars, gutters and small details. Get the proportions right: roof pitch, where the garage is, how many windows and where.
-7. Set "frontCenter" to the x of the middle of the front of the house (usually the front door or the center of the main roof).
+6. Roof edges that line up in the photo (like a garage gutter and the porch gutter next to it) must use exactly the same y, so a strand along them is one straight line. Use the same x for walls that line up.
+7. Keep it simple: walls, roof sections, garage doors, doors, windows, a porch or chimney if there is one. Skip plants, cars, gutters and small details. Get the proportions right: roof pitch, where the garage is, how many windows and where.
+8. Set "frontCenter" to the x of the middle of the front of the house (usually the front door or the center of the main roof).
 
 THE STRANDS ("runs")
-8. A run is one place a strand can hang. Its path is a list of parts [view, x1, y1, x2, y2] in the order the strand runs, starting at bulb 1. Each part is one straight line along a roof edge, so follow the roof's outline points exactly. Do not add bulb counts; the app spreads the bulbs out by length.
-9. A run can go around a corner onto the next view: the part on the next view starts at that view's matching corner.
-10. Give each run a short id (small letters and dashes, like "front-roofline") and a name in Title Case, like "Front Roofline".
-11. Add a run for each of my strands below, plus a few common extras: the whole front roofline, and all the way around the house if my roofline allows it.
+9. A run is one place a strand can hang. Its path is a list of parts [view, x1, y1, x2, y2] in the order the strand runs, starting at bulb 1. Each part is one straight line along a roof edge, so follow the roof's outline points exactly. Do not add bulb counts; the app spreads the bulbs out by length.
+10. A run can go around a corner onto the next view: the part on the next view starts at that view's matching corner.
+11. Give each run a short id (small letters and dashes, like "front-roofline") and a name in Title Case, like "Front Roofline".
+12. Add a run for each of my strands below, plus a few common extras: the whole front roofline, and all the way around the house if my roofline allows it.
 
 MY STRANDS
 [Describe each strand: where bulb 1 is, which way it runs and where it ends. Or write "Not hung yet".]
@@ -57,7 +58,7 @@ Reply with the complete house.json only, in one code block, with nothing before 
 
 ## Tips
 1. The AI guesses positions from your photos, so the first try is rarely perfect. Two or three rounds of plain-words changes usually get it close.
-2. If a strand looks like it floats above the roof or cuts through it, ask the AI to "put the run exactly on the roof edge points of that view."
+2. If a strand looks like it floats above the roof or cuts through it, ask the AI to "put the run exactly on the roof edge points of that view." If a line that should be straight has a kink, ask it to "make those roof edges the same height."
 3. If the house looks squashed, tell the AI which part is wrong and what it should look like ("the garage is about a third of the front, not half").
 4. Another example to show the AI: `examples/two-story-house.json` (a two-story house with an attached garage).
 5. Nothing in the file is sent anywhere. Do not put your address or house number in it if you plan to share it.
