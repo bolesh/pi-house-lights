@@ -70,7 +70,7 @@ else
   [ -n "$FILE" ] || stop "Could not find Node.js 22 for $ARCH on nodejs.org."
   curl -fSL --progress-bar "$BASE/$FILE" -o "$TMP/$FILE"
   (cd "$TMP" && grep " $FILE\$" SHASUMS256.txt | sha256sum -c --quiet -) || stop "The Node.js download did not match its checksum. Try again."
-  sudo mkdir -p /usr/local/lib/nodejs
+  sudo install -d -m 755 /usr/local/lib/nodejs # the script's umask 077 would make it readable only by root
   sudo tar -xJf "$TMP/$FILE" -C /usr/local/lib/nodejs
   DIR="/usr/local/lib/nodejs/${FILE%.tar.xz}"
   for b in node npm npx; do sudo ln -sf "$DIR/bin/$b" "/usr/local/bin/$b"; done
