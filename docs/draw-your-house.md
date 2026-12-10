@@ -13,7 +13,7 @@ The AI never connects to the app or your lights. It only writes a text file.
 1. Open a new chat in your AI.
 2. Attach your photos and the example `house.json`.
 3. Copy the prompt below, fill in the part about your strands, and send it.
-4. Save the reply as a file named `house.json`. It should be the JSON only, with nothing before or after it.
+4. Download the file the AI made and name it `house.json`. If it gave a code block instead, copy it into a plain text editor and save it as `house.json` (in Notepad, set Save As Type to All Files so it does not become `house.json.txt`).
 5. Check it. In the `pi-house-lights` folder run:
 
        node app/tools/check-house.mjs path/to/house.json
@@ -53,7 +53,7 @@ THE STRANDS ("runs")
 MY STRANDS
 [Describe each strand: where bulb 1 is, which way it runs and where it ends. Or write "Not hung yet".]
 
-Reply with the complete house.json only, in one code block, with nothing before or after it. Keep the "about" and "key" sections from the example, and change "about" to describe my house.
+Give me the complete file as a download named house.json. If you cannot make files, reply with the JSON only, in one code block, with nothing before or after it. Keep the "about" and "key" sections from the example, and change "about" to describe my house.
 ```
 
 ## Tips
