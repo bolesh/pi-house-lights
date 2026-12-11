@@ -124,6 +124,32 @@ test("DEV-001: a new test on the same light waits for the one it replaces; the o
   await kit.stop(); assert.deepEqual(paused, []);
 });
 
+test("DEV-001: a save that comes in while an earlier Stop is still letting go waits for it; the old driver is closed only after its step settles", async () => {
+  for (const [pattern, held, changed] of [["color", "l1", "l1"], ["pair-first", "l2", "l2"], ["pair-first", "l2", "l1"]]) {
+    const log = [], drv = { l1: slow("A", log), l2: slow("B", log) }, devices = [{ id: "l1", bulbs: 10, route: ROUTE }, { id: "l2", bulbs: 10, route: ROUTE }];
+    const player = new Player({ ...drv }, { devices, now: () => 0 });
+    const kit = new TestKit({ player, driver: (id) => drv[id], device: (id) => devices.find((d) => d.id === id) });
+    const open = drv[held].holdNext("setPower");
+    const sh = kit.show("l1", pattern, { with: "l2" }); await sleep(10);
+    assert.deepEqual(log.at(-1), [drv[held].name, "setPower+"], pattern + ": a step is on its way");
+    const stopping = kit.stop(); // the page's Stop, still letting go
+    // Settings > Devices > Save for that light, as /api/device does it: release, then the player replaces the driver (closing the old one).
+    let closed = false;
+    const save = (async () => { await kit.release([changed]); await player.replace([changed], async () => { log.push([drv[changed].name, "closed"]); closed = true; return { devices, drivers: { ...drv, [changed]: slow("New", log) } }; }); })();
+    await sleep(30); assert.ok(!closed, pattern + " / " + changed + ": the old driver is not closed while the earlier Stop is still letting go");
+    open(); await Promise.all([stopping, save, sh]);
+    const settled = log.findIndex((x) => x[0] === drv[held].name && x[1] === "setPower-"), shut = log.findIndex((x) => x[1] === "closed");
+    assert.ok(settled >= 0 && shut > settled, pattern + " / " + changed + ": closed only after the pending step settled");
+    assert.ok(!log.slice(settled + 1).some(([n, m]) => (n === "A" || n === "B") && m !== "closed" && m.endsWith("+")), "nothing more to the old drivers from the test");
+    assert.equal(kit.status(), null);
+  }
+  // A change to a light that is not being let go does not wait for someone else's Stop.
+  const log = [], a = slow("A", log), devs = { l1: { id: "l1", bulbs: 10 } }, kit = kitFor({ l1: a }, devs, []);
+  const open = a.holdNext("setPower"); const sh = kit.show("l1", "color"); await sleep(10);
+  const stopping = kit.stop(); let other = false; await kit.release(["l9"]).then(() => { other = true; });
+  assert.ok(other, "an unrelated light is not held up"); open(); await Promise.all([stopping, sh]);
+});
+
 // Through the real save path: Settings > Devices > Edit, while a Moving Lights test runs and a theme plays.
 /** Counts the calls a pretend driver gets (pretend lights in the app do not keep a list). */
 const counted = (d) => { let n = 0; for (const k of ["setPower", "setBrightness", "setColors"]) { const f = d[k]; d[k] = async (v) => { n++; return f(v); }; } return () => n; };

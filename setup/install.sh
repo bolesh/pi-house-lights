@@ -156,11 +156,22 @@ wait_ready() { # port version
   done
   return 1
 }
+# Stopped: systemd answered, and said in so many words that the service is not running. A failed or empty answer is not proof (PI-009).
+stopped() { local s; s="$(systemctl show -p ActiveState --value "$SERVICE" 2>/dev/null)" || return 1; [ "$s" = inactive ] || [ "$s" = failed ]; }
 # Puts back what step 4 changed and starts the old version again (PI-009: whatever failed, once the app was stopped).
 go_back() { # what went wrong
   trap - ERR; set +e
   echo "$1" >&2
   sudo systemctl stop "$SERVICE" 2>/dev/null
+  # PI-013: nothing is moved or put back while the new version might still be running (it could be writing to your data).
+  if ! stopped; then
+    local where=""
+    [ -n "$SWITCHED" ] && where=" release/current is the new version ($NEW)."
+    [ -n "$MOVED_OLD" ] && where="$where The version that worked before${OLD_VERSION:+ ($OLD_VERSION)} is in release/previous."
+    [ -d "$BACKUP" ] && where="$where Your data as it was before is copied in data/backups/$(basename "$BACKUP")."
+    echo "First stop it with: sudo systemctl stop $SERVICE" >&2; go_back_hint
+    stop "Version $NEW did not work, and it could not be stopped, so nothing was put back (doing that while it runs could damage your data).$where See: journalctl -u $SERVICE -n 50"
+  fi
   [ -d "$NEXT" ] && rm -rf "$NEXT"
   if [ -n "$SWITCHED" ]; then rm -rf "$RELEASES/failed"; mv "$RELEASES/current" "$RELEASES/failed"; fi
   if [ -n "$MOVED_OLD" ] && [ ! -d "$RELEASES/current" ]; then mv "$RELEASES/previous" "$RELEASES/current"; fi
@@ -184,7 +195,6 @@ go_back() { # what went wrong
 }
 
 # PI-009: nothing is backed up or switched unless the old version has really stopped. If it cannot be stopped, nothing was changed.
-stopped() { local s; s="$(systemctl show -p ActiveState --value "$SERVICE" 2>/dev/null || true)"; [ "$s" = inactive ] || [ "$s" = failed ] || [ -z "$s" ]; }
 if [ -n "$HAD_UNIT" ] || [ -n "$WAS_ACTIVE" ]; then
   if ! sudo systemctl stop "$SERVICE" || ! stopped; then
     rm -rf "$UNIT" "$NEXT"

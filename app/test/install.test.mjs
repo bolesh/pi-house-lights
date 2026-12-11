@@ -74,7 +74,11 @@ test("PI-009 / PI-010 / PI-012: the app must really stop first; once it is stopp
   // PI-009: a stop that fails (or leaves the app running) changes nothing: no backup, no switch, the new copy is removed.
   assert.ok(!/systemctl stop "\$SERVICE" 2>\/dev\/null \|\| true/.test(s), "the stop's failure is no longer ignored");
   order(s, 'if ! sudo systemctl stop "$SERVICE" || ! stopped; then', 'rm -rf "$UNIT" "$NEXT"', 'stop "The app could not be stopped, so nothing was changed', "trap 'go_back ", 'mkdir -p "$BACKUP"');
-  assert.match(s, /stopped\(\) \{[^\n]*ActiveState[^\n]*\[ "\$s" = inactive \] \|\| \[ "\$s" = failed \]/);
+  // Stopped only when systemd answered and said inactive or failed: a failed or empty answer is no proof (Entry 6).
+  assert.match(s, /^stopped\(\) \{ local s; s="\$\(systemctl show -p ActiveState --value "\$SERVICE" 2>\/dev\/null\)" \|\| return 1; \[ "\$s" = inactive \] \|\| \[ "\$s" = failed \]; \}$/m);
+  // PI-013: going back moves nothing and puts no data back until the failed version is confirmed stopped.
+  order(s, "go_back() {", 'sudo systemctl stop "$SERVICE" 2>/dev/null', "if ! stopped; then", 'stop "Version $NEW did not work, and it could not be stopped, so nothing was put back',
+    'rm -rf "$NEXT"', 'mv "$RELEASES/current" "$RELEASES/failed"', 'mv "$RELEASES/previous" "$RELEASES/current"', 'cp -a "$BACKUP/app" "$DATA/app"', 'sudo systemctl start "$SERVICE"');
   // PI-012: a readiness failure always goes through go_back, also on a first install (it used to skip it when nothing was moved).
   order(s, 'if ! wait_ready "$FIRST" "$NEW"', 'go_back "Version $NEW did not answer as the app."', "trap - ERR", 'echo "$NEW" >"$GOOD"');
   assert.ok(!/if \[ -n "\$MOVED_OLD" \]; then go_back/.test(s), "no first-install shortcut past the cleanup");

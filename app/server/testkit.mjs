@@ -15,7 +15,7 @@ export const PATTERNS = ["on", "off", "dim", "bright", "color", "scene", "sectio
 const clean = (v, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" && Number.isFinite(v) ? v : typeof v === "boolean" ? v : null);
 
 export class TestKit {
-  #player; #driver; #device; #file; #log; #now; #results = {}; #run = null; #timer = null; #stopAt = null; #actions = new Set();
+  #player; #driver; #device; #file; #log; #now; #results = {}; #run = null; #timer = null; #stopAt = null; #actions = new Set(); #draining = new Map();
   /** driver(id) and device(id) give the light's driver and its saved settings (bulbs). file: where answers are kept. */
   constructor({ player, driver, device, file, log = () => {}, now = () => Date.now() }) {
     this.#player = player; this.#driver = driver; this.#device = device; this.#file = file; this.#log = log; this.#now = now;
@@ -113,14 +113,22 @@ export class TestKit {
     this.#halt(); clearTimeout(this.#stopAt);
     // DEV-001: the run ends first, so no step of it sends anything more; then everything already on its way (a test's setup, a step of
     // a multi-step test, a moving frame) finishes before the light is let go. A test started meanwhile keeps its light.
+    // The lights stay "being let go" until that is done, so a driver change that comes in meanwhile waits for it too (release).
     const had = this.#run; this.#run = null;
-    while (this.#actions.size) await Promise.all([...this.#actions]);
+    const ids = had ? [had.light, had.with].filter(Boolean) : [];
+    const done = (async () => { while (this.#actions.size) await Promise.all([...this.#actions]); })();
+    this.#draining.set(done, ids);
+    try { await done; } finally { this.#draining.delete(done); }
     if (had && !this.#run) this.#player.unpause();
     return null;
   }
   /** DEV-001: these lights' connection or type is about to change: a test on any of them (either light of a two-strand test) stops first,
    *  so it never writes to a driver that is being replaced. */
-  async release(ids) { if (this.#run && ids.some((id) => id === this.#run.light || id === this.#run.with)) await this.stop(); }
+  async release(ids) {
+    if (this.#run && ids.some((id) => id === this.#run.light || id === this.#run.with)) await this.stop();
+    // A Stop already under way for any of them (from the page, the time limit or another test) is waited for as well (Entry 6).
+    for (const [done, on] of [...this.#draining]) if (on.some((id) => ids.includes(id))) await done;
+  }
   /** Save one answer: test is one of TESTS, key a short name ("on", "cover-40", "where"), value text, a number or yes/no. */
   answer(id, test, key, value) {
     if (!this.#device(id)) throw new Error("That light is not in Settings > Devices.");

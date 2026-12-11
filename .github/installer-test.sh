@@ -118,13 +118,26 @@ SHIM="$(mktemp -d)"
 cat >"$SHIM/sudo" <<'SH'
 #!/usr/bin/env bash
 if [ "$1 $2 $3" = "systemctl stop pi-house-lights" ]; then
+  if [ "$SHIM_MODE" = refuse-later ]; then # the old version stops; stopping the new one is refused
+    [ -f "$(dirname "$0")/stopped-once" ] || { touch "$(dirname "$0")/stopped-once"; exec /usr/bin/sudo "$@"; }
+    echo "Job for pi-house-lights.service canceled (CI)." >&2; exit 1
+  fi
   [ "$SHIM_MODE" = refuse ] && { echo "Job for pi-house-lights.service canceled (CI)." >&2; exit 1; }
-  exit 0 # "pretend": says it stopped, but the app keeps running
+  exit 0 # any other mode: says it stopped, but the app keeps running
 fi
 exec /usr/bin/sudo "$@"
 SH
-chmod +x "$SHIM/sudo"
-for mode in refuse pretend; do
+# A systemctl whose status answer fails or is empty (systemd busy, a D-Bus error): that is no proof the app stopped.
+cat >"$SHIM/systemctl" <<'SH'
+#!/usr/bin/env bash
+if [ "$*" = "show -p ActiveState --value pi-house-lights" ]; then
+  [ "$SHIM_MODE" = query-fails ] && { echo "Failed to get properties: Connection timed out (CI)" >&2; exit 1; }
+  [ "$SHIM_MODE" = query-empty ] && { echo; exit 0; }
+fi
+exec /usr/bin/systemctl "$@"
+SH
+chmod +x "$SHIM/sudo" "$SHIM/systemctl"
+for mode in refuse pretend query-fails query-empty; do
   BEFORE_PID="$(systemctl show -p MainPID --value "$SERVICE")"; BACKUPS="$(find data/backups -mindepth 1 -maxdepth 1 | wc -l)"; UNIT_SUM="$(sha256sum "/etc/systemd/system/$SERVICE.service")"
   if SHIM_MODE=$mode PATH="$SHIM:$PATH" bash setup/install.sh >/tmp/out6d.txt 2>&1; then cat /tmp/out6d.txt; fail "$mode: the install went on although the app was not stopped"; fi
   cat /tmp/out6d.txt
@@ -139,8 +152,36 @@ for mode in refuse pretend; do
   [ "$(cat data/last-good-version)" = "$V2" ] || fail "$mode: last-good-version changed"
   [ -f data/app/ci-marker.txt ] || fail "$mode: data changed"
 done
+pass "a stop that fails, leaves the app running, or cannot be confirmed (status fails or is empty) changes nothing ($V2 still running)"
+
+echo "== 6e. An update that hangs and then cannot be stopped: nothing is put back while it runs (PI-013)"
+# Starts and stays running, but never answers: the readiness check fails, and then the stop is refused.
+{ printf 'setInterval(() => {}, 1e6);\nawait new Promise(() => {});\n'; cat app/server/main.mjs; } >/tmp/main.mjs && cp /tmp/main.mjs app/server/main.mjs
+git commit -qam "CI: an update that hangs"
+V7="$(short)"
+DATA_SUM="$(find data/app -type f -exec sha256sum {} + | sort)"
+if SHIM_MODE=refuse-later PATH="$SHIM:$PATH" PI_HOUSE_LIGHTS_WAIT=15 bash setup/install.sh >/tmp/out6e.txt 2>&1; then cat /tmp/out6e.txt; fail "a hung update was reported as working"; fi
+cat /tmp/out6e.txt
+[ -f "$SHIM/stopped-once" ] || fail "the old version was never stopped (the test did not run as meant)"
+grep -q "Version $V7 did not work, and it could not be stopped, so nothing was put back" /tmp/out6e.txt || fail "no message about the stop"
+grep -q "release/current is the new version ($V7). The version that worked before ($V2) is in release/previous." /tmp/out6e.txt || fail "the message does not say where each copy is"
+grep -q "First stop it with: sudo systemctl stop $SERVICE" /tmp/out6e.txt || fail "no way out given"
+! grep -q "Going back to the version" /tmp/out6e.txt || fail "it went back while the new version was running"
+systemctl is-active --quiet "$SERVICE" || fail "the test needs the hung version still running"
+[ "$(cat release/current/VERSION)" = "$V7" ] || fail "release/current was moved while the app ran"
+[ "$(cat release/previous/VERSION)" = "$V2" ] || fail "release/previous was moved while the app ran"
+[ ! -d release/failed ] || [ "$(cat release/failed/VERSION)" != "$V7" ] || fail "the running copy was moved to release/failed"
+[ "$(find data/app -type f -exec sha256sum {} + | sort)" = "$DATA_SUM" ] || fail "data was replaced while the app ran"
+[ "$(cat data/last-good-version)" = "$V2" ] || fail "last-good-version changed"
+# The way out it gave: stop it, then install a working version.
+sudo systemctl stop "$SERVICE"
+git revert --no-edit HEAD >/dev/null
+V8="$(short)"
+bash setup/install.sh | tee /tmp/out6e2.txt
+[ "$(health 8090 | field version)" = "$V8" ] || fail "the recovery install is not running $V8"
+[ -f data/app/ci-marker.txt ] || fail "data was lost"
 rm -rf "$SHIM"
-pass "a stop that fails, or leaves the app running, changes nothing ($V2 still running)"
+pass "a hung update that cannot be stopped is left as it is and explained; after stopping it, $V8 installed"
 
 echo "== 7. Uninstall"
 bash setup/uninstall.sh
@@ -163,7 +204,7 @@ grep -q "Version $V5 could not be installed. It was stopped and removed, so noth
 [ "$(cat release/failed/VERSION)" = "$V5" ] || fail "the failed copy is not kept in release/failed"
 [ ! -d release/next ] || fail "release/next was left behind"
 [ -f data/app/ci-marker.txt ] || fail "data was lost"
-[ "$(cat data/last-good-version)" = "$V2" ] || fail "last-good-version changed"
+[ "$(cat data/last-good-version)" = "$V8" ] || fail "last-good-version changed"
 git revert --no-edit HEAD >/dev/null
 V6="$(short)"
 bash setup/install.sh | tee /tmp/out8b.txt
