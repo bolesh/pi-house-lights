@@ -87,6 +87,31 @@ grep -q "back on version $V2" /tmp/out6.txt || fail "no message about going back
 ! grep -qiE "local ?key|hash" /tmp/out6.txt || fail "the output mentions secrets"
 pass "back on $V2 by itself"
 
+echo "== 6b. A broken update on other ports goes back to the old version on its own port (PI-010)"
+if PI_HOUSE_LIGHTS_PORTS=8094 PI_HOUSE_LIGHTS_WAIT=15 bash setup/install.sh >/tmp/out6b.txt 2>&1; then cat /tmp/out6b.txt; fail "a broken update was reported as working"; fi
+cat /tmp/out6b.txt
+grep -q "back on version $V2 (port 8090)" /tmp/out6b.txt || fail "going back was not checked on the old port"
+[ "$(health 8090 | field version)" = "$V2" ] || fail "the app is not back on $V2 at port 8090"
+grep -q '"8090,80"' "/etc/systemd/system/$SERVICE.service" || fail "the old service file (ports 8090,80) was not put back"
+! curl -fsS -o /dev/null "http://127.0.0.1:8094/api/health" || fail "something still answers on the new port 8094"
+pass "back on $V2 at port 8090"
+
+echo "== 6c. A failure after the app is stopped, before the new version starts, goes back too (PI-009)"
+git revert --no-edit HEAD >/dev/null
+V4="$(short)"
+sudo mkdir -p release/previous && sudo chattr +i release/previous # the switch cannot clear it: a real failure after the stop
+if PI_HOUSE_LIGHTS_WAIT=15 bash setup/install.sh >/tmp/out6c.txt 2>&1; then cat /tmp/out6c.txt; sudo chattr -i release/previous; fail "the install was reported as working"; fi
+sudo chattr -i release/previous; sudo rmdir release/previous
+cat /tmp/out6c.txt
+grep -q "Something failed while switching" /tmp/out6c.txt || fail "no message about the failure"
+grep -q "back on version $V2 (port 8090), with your data untouched" /tmp/out6c.txt || fail "no message about going back"
+[ "$(health 8090 | field version)" = "$V2" ] || fail "the app is not back on $V2"
+[ "$(cat release/current/VERSION)" = "$V2" ] || fail "release/current is not $V2"
+[ ! -d release/next ] || fail "release/next was left behind"
+[ "$(cat data/last-good-version)" = "$V2" ] || fail "last-good-version changed"
+[ -f data/app/ci-marker.txt ] || fail "data was lost"
+pass "back on $V2 after a failure during the switch ($V4 not installed)"
+
 echo "== 7. Uninstall"
 bash setup/uninstall.sh
 ! systemctl is-active --quiet "$SERVICE" || fail "still running"

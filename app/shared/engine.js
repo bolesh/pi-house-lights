@@ -30,15 +30,30 @@ export function legsOf(route) {
   return legs;
 }
 
-/** How many bulbs each part of a route gets: the counts given, or shared out by length when a part has none (or they do not add up). */
+/** How many bulbs each part of a route gets. A part may carry its own count (route item 6, from older saved routes): those counts are kept,
+ *  and the bulbs left over are shared out by length among the parts with none. When the counts cannot fit (they add up to more than the
+ *  strand has, or every part has one and they do not add up), every part is shared out by length. */
 export function split(route, bulbs) {
-  const given = route.map((r) => r[5]);
-  if (route.length && given.every((k) => Number.isInteger(k) && k >= 0) && given.reduce((a, k) => a + k, 0) === bulbs) return given;
-  const len = route.map(([, x1, y1, x2, y2]) => Math.hypot(x2 - x1, y2 - y1) || 1), total = len.reduce((a, b) => a + b, 0);
-  const raw = len.map((l) => (l / total) * bulbs), out = raw.map(Math.floor);
-  let left = bulbs - out.reduce((a, b) => a + b, 0);
-  for (const i of raw.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0]).map((x) => x[1])) { if (left-- <= 0) break; out[i]++; }
+  const given = route.map((r) => (Number.isInteger(r[5]) && r[5] >= 0 ? r[5] : null)), fixed = given.reduce((a, k) => a + (k ?? 0), 0), free = given.filter((k) => k === null).length;
+  const fits = route.length && given.some((k) => k !== null) && (free ? fixed <= bulbs : fixed === bulbs);
+  if (fits && !free) return given;
+  const share = (idx, n) => { // n bulbs over the parts idx, by length (largest remainders get the extra ones)
+    const len = idx.map((i) => { const [, x1, y1, x2, y2] = route[i]; return Math.hypot(x2 - x1, y2 - y1) || 1; }), total = len.reduce((a, b) => a + b, 0);
+    const raw = len.map((l) => (l / total) * n), out = raw.map(Math.floor);
+    let left = n - out.reduce((a, b) => a + b, 0);
+    for (const j of raw.map((v, j) => [v - Math.floor(v), j]).sort((a, b) => b[0] - a[0]).map((x) => x[1])) { if (left-- <= 0) break; out[j]++; }
+    return out;
+  };
+  if (!fits) return share(route.map((_, i) => i), bulbs);
+  const idx = given.map((k, i) => (k === null ? i : -1)).filter((i) => i >= 0), rest = share(idx, bulbs - fixed), out = given.slice();
+  idx.forEach((i, j) => { out[i] = rest[j]; });
   return out;
+}
+/** TRACE-001: after Where It Hangs is changed, a part that is still there (same side and ends, drawn either way) keeps its own bulb count. */
+export function keepCounts(route, old = []) {
+  const key = (v, a, b, c, d) => [v, a, b, c, d].join(","), counts = new Map();
+  for (const [v, a, b, c, d, n] of old) if (Number.isInteger(n)) { counts.set(key(v, a, b, c, d), n); counts.set(key(v, c, d, a, b), n); }
+  return route.map((r) => { const n = counts.get(key(...r.slice(0, 5))); return n == null ? r.slice(0, 5) : [...r.slice(0, 5), n]; });
 }
 
 /** Where every bulb sits on the house drawing, and which color point it shows (one point per bulb).

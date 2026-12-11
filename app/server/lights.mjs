@@ -4,6 +4,9 @@ import { KINDS } from "../shared/kinds.js";
 import { makeDriver, oneColor } from "./drivers/index.mjs";
 import { pretendLight } from "./drivers/pretend.mjs";
 
+/** What a light's driver is made from: when this changes, the driver is replaced (a new connection, type or bulb count). Where it hangs is not part of it. */
+export const driverKey = (d, pretend = false) => JSON.stringify([pretend ? "pretend" : d.driver, d.driver, d.type, d.bulbs, (KINDS[d.driver]?.fields ?? []).map((f) => d[f.key] ?? null)]);
+
 export class Lights {
   #pretend; #open; #log; #made = new Map(); #net = null; #opening = null; #using = () => []; #timer = null; #home;
   /** pretend: every light is a pretend one, whatever its kind (for trying the app on a computer away from the lights).
@@ -23,7 +26,7 @@ export class Lights {
     const keep = new Set();
     for (const d of devices) {
       if (!d.driver) continue; // added but not connected yet: nothing is ever sent to it
-      const kind = this.#kind(d), fields = (KINDS[d.driver]?.fields ?? []).map((f) => d[f.key] ?? null), key = JSON.stringify([kind, d.driver, d.type, d.bulbs, fields]);
+      const kind = this.#kind(d), key = driverKey(d, this.#pretend);
       keep.add(d.id);
       if (this.#made.get(d.id)?.key === key) continue;
       this.#made.get(d.id)?.driver.close?.();

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { routeOf, legsOf, layout } from "../shared/engine.js";
+import * as E from "../shared/engine.js";
 import { cleanDevice } from "../server/store.mjs";
 
 // Where It Hangs: a light traced on the house drawing, one side at a time.
@@ -46,4 +47,31 @@ test("a detailed tracing fits: up to 400 parts are saved, more is refused", () =
   const legs = (n) => [{ view: "front", pts: Array.from({ length: n + 1 }, (_, i) => [i, 200]) }];
   assert.equal(cleanDevice({ name: "Roof", driver: "pretend", bulbs: 50, route: routeOf(legs(400)) }).route.length, 400);
   assert.throws(() => cleanDevice({ name: "Roof", driver: "pretend", bulbs: 50, route: routeOf(legs(401)) }), /too many parts/);
+});
+
+test("TRACE-001: an older route's own bulb counts survive an unchanged edit (legsOf, routeOf, keepCounts)", () => {
+  const old = [["front", 100, 300, 400, 300, 2], ["front", 400, 300, 700, 300, 8]]; // equal lengths, but 2 and 8 bulbs
+  assert.deepEqual(E.split(old, 10), [2, 8]);
+  const again = E.keepCounts(E.routeOf(E.legsOf(old)), old);
+  assert.deepEqual(again, old, "same parts, same counts");
+  assert.deepEqual(E.split(again, 10), [2, 8], "was 5 and 5 before the fix");
+  const lay = E.layout([{ id: "a", bulbs: 10, route: again }]).a;
+  assert.equal(lay.bulbs.filter((b) => b.x <= 400).length, 2, "2 bulbs on the first part");
+});
+
+test("TRACE-001: after a real edit, unchanged parts keep their counts and new or moved parts share what is left by length", () => {
+  const old = [["front", 100, 300, 400, 300, 2], ["front", 400, 300, 700, 300, 8]];
+  // A part added on the back: the two front parts keep 2 and 8; the back gets the rest of a 16-bulb strand.
+  const added = E.keepCounts([...E.routeOf(E.legsOf(old)), ["back", 100, 300, 400, 300]], old);
+  assert.deepEqual(added.map((r) => r[5]), [2, 8, undefined]); assert.deepEqual(E.split(added, 16), [2, 8, 6]);
+  // The second part moved: it loses its count; the first keeps 2; the moved part gets the other 8.
+  const moved = E.keepCounts([["front", 100, 300, 400, 300], ["front", 400, 300, 650, 280]], old);
+  assert.deepEqual(E.split(moved, 10), [2, 8]);
+  // Drawn the other way round (Flip Direction, or traced from the other end): the same part keeps its count.
+  assert.deepEqual(E.keepCounts([["front", 700, 300, 400, 300], ["front", 400, 300, 100, 300]], old).map((r) => r[5]), [8, 2]);
+  // Counts that no longer fit (more than the strand has, or all given but not adding up): every part by length.
+  assert.deepEqual(E.split(added, 9), [3, 3, 3]);
+  assert.deepEqual(E.split(old, 12), [6, 6]);
+  // A new trace has no counts: by length, as before.
+  assert.deepEqual(E.split([["front", 0, 0, 300, 0], ["front", 300, 0, 400, 0]], 8), [6, 2]);
 });

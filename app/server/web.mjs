@@ -6,6 +6,7 @@ import { isPrivate, isLoopback } from "./network.mjs";
 import { cleanTheme } from "../shared/engine.js";
 import { isDate } from "../shared/schedule.js";
 import { forPage, noSecrets } from "../shared/kinds.js";
+import { driverKey } from "./lights.mjs";
 
 const MAX_BODY = 64 * 1024, COOKIE = "lights", AGE = 180 * 86400; // the cookie lasts as long as the Pi keeps an unused device logged in (auth.mjs IDLE_MS)
 /** The same limits on every port the app answers on. */
@@ -27,7 +28,7 @@ const fail = (message, status, code) => Object.assign(new Error(message), { stat
 const STATUS = { WAIT: 429, LOGIN: 401, EXISTS: 409, NONE: 409, OVERLAP: 409 };
 
 /** lights: the driver manager (its pretend ones can be told to stop answering). house(): the house drawing, as JSON text; example(): what /house.json gives before login (no house: the login screen draws only the night sky).
- *  devicesChanged(): after a light is added, changed or removed. allowed(ip): who may open the page.
+ *  devicesChanged(ids): after a light is added, changed or removed (ids: the lights whose driver may be replaced). allowed(ip): who may open the page.
  *  health: { app, version, pid }, answered on /api/health to this Pi itself only (the installer checks it is really this app that answers). */
 export function makeServer({ store, director, auth, outages, history = null, lights = null, kit = null, house = () => "{}", example = () => '{"views":[]}', houseSave = () => ({ saved: false, problems: ["Not available."], warnings: [] }), houseOwn = () => false, houseAt = () => null, allowed = atHome, health = null, findPlace = async () => [], devicesChanged = async () => {}, now = () => Date.now(), log = console.error }) {
   const id = (v) => (typeof v === "string" ? v : undefined);
@@ -52,9 +53,14 @@ export function makeServer({ store, director, auth, outages, history = null, lig
     "/api/house": (b) => houseSave(typeof b.text === "string" ? b.text : ""),
     "/api/test/answer": (b) => kit.answer(id(b.id), id(b.test), id(b.key), b.value),
     "/api/test/clear": (b) => kit.clear(id(b.id)),
-    "/api/device": async (b) => { const d = store.saveDevice(b.device, id(b.id)); await devicesChanged(); return forPage(d); },
+    // DEV-001: an edit may replace the light's driver: its test stops first, then the player lets go of it while the driver is swapped.
+    "/api/device": async (b) => {
+      const i = id(b.id), was = i && store.devices().find((x) => x.id === i), d = store.saveDevice(b.device, i), swap = !!was && driverKey(was) !== driverKey(d);
+      if (swap) await kit?.release([i]); // a change to where it hangs (Flip Direction) keeps the driver, so a test goes on
+      await devicesChanged(swap ? [i] : []); return forPage(d);
+    },
     "/api/devices/find": () => lights?.find() ?? { pretend: true, list: [] },
-    "/api/device/delete": async (b) => { if (kit?.status()?.light === b.id || kit?.status()?.with === b.id) await kit.stop(); kit?.clear(id(b.id)); director.setLight(b.id, { on: false }); await new Promise((r) => setTimeout(r, 600)); const d = store.deleteDevice(b.id); await devicesChanged(); return d; },
+    "/api/device/delete": async (b) => { await kit?.release([id(b.id)]); kit?.clear(id(b.id)); director.setLight(b.id, { on: false }); await new Promise((r) => setTimeout(r, 600)); const d = store.deleteDevice(b.id); await devicesChanged([id(b.id)]); return d; },
     "/api/resume": () => director.resume(),
     "/api/try": (b) => director.tryTheme(cleanTheme({ ...b.theme, name: b.theme?.name?.trim?.() || "New Theme", category: b.theme?.category?.trim?.() || "None" }, store.ids())),
     "/api/try/end": () => director.endTry(),

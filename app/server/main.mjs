@@ -57,7 +57,8 @@ const history = new History(resolve(dir, "history.json"));
 const director = new Director(store, player, { file: resolve(dir, "hand.json"), outages, history });
 lights.watch(() => player.ours);
 const kit = new TestKit({ player, driver: (id) => lights.driver(id), device: (id) => store.devices().find((d) => d.id === id), file: resolve(dir, "tests.json"), log });
-const devicesChanged = async () => { player.setLights(store.devices(), await lights.sync(store.devices())); director.tick(); };
+// DEV-001: ids are the lights whose driver may be replaced: the player lets go of them (in-flight sends finish) while it is swapped.
+const devicesChanged = async (ids = []) => { await player.replace(ids, async () => { const devices = store.devices(); return { devices, drivers: await lights.sync(devices) }; }); director.tick(); };
 const server = makeServer({ store, director, auth, outages, history, lights, house, houseSave, houseOwn: () => existsSync(own), houseAt: () => { try { return statSync(own).mtimeMs; } catch { return null; } }, allowed, findPlace, health: { app: "pi-house-lights", version, pid: process.pid }, devicesChanged, kit, log: (...a) => log(a.map((x) => x?.stack ?? x).join(" ")) });
 server.on("error", (e) => { log("Web page: " + e.message); process.exit(1); });
 // --port 8090,80: the first port is required; any extra port (80 for a plain http://name.local address) is optional, so a missing permission does not stop the lights.

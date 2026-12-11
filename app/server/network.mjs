@@ -69,7 +69,7 @@ export function cleanConfig(raw) {
   if (raw == null) return { config: out, problems };
   if (typeof raw !== "object" || Array.isArray(raw)) return { config: out, problems: ["network.json must hold { \"interfaces\", \"allow\", \"lights\" }."] };
   if (raw.interfaces != null) {
-    if (!Array.isArray(raw.interfaces)) problems.push("interfaces must be a list of connection names, like [\"eth0\", \"wlan0\"].");
+    if (!Array.isArray(raw.interfaces)) { problems.push("interfaces must be a list of connection names, like [\"eth0\", \"wlan0\"]. No connection is trusted until it is fixed."); out.interfaces = []; }
     else out.interfaces = raw.interfaces.filter((x) => (typeof x === "string" && IFACE_NAME.test(x)) || (problems.push(`interfaces: "${x}" is not a connection name.`), false));
   }
   for (const k of ["allow", "lights"]) {
@@ -79,16 +79,30 @@ export function cleanConfig(raw) {
   }
   return { config: out, problems };
 }
-/** Reads network.json (missing = all automatic). log(message) hears about problems, once per change of the file's text. */
+/** Trusts no connection: only this Pi itself can open the page, and no light can be reached. Used when network.json is damaged. */
+export const RESTRICTED = Object.freeze({ interfaces: Object.freeze([]), allow: Object.freeze([]), lights: Object.freeze([]) });
+/** Reads network.json. Missing = all automatic. Damaged (cannot be read, or not valid JSON) never widens trust (SEC-009): the last
+ *  good settings stay in use, or, if there were none since the app started, RESTRICTED. log(message) hears about problems, once per change. */
 export function configFile(file, log = () => {}) {
-  let said = null;
+  let said = null, good = null;
+  const fix = " Fix it on the Pi with: node app/tools/networks.mjs (or delete the file for the automatic choice).";
   return () => {
-    let text = null; try { text = readFileSync(file, "utf8"); } catch { return cleanConfig(null).config; }
-    let raw; try { raw = JSON.parse(text); } catch { raw = "broken"; }
-    const { config, problems } = raw === "broken" ? { config: cleanConfig(null).config, problems: ["network.json could not be read (not valid JSON), so only the automatic choice is used."] } : cleanConfig(raw);
+    let text;
+    try { text = readFileSync(file, "utf8"); }
+    catch (e) {
+      if (e?.code === "ENOENT") { said = null; return (good = cleanConfig(null).config); }
+      const key = "read:" + (e?.code ?? "error");
+      if (said !== key) log("Network settings: network.json could not be read (" + (e?.code ?? "error") + ")." + (good ? " The last good settings stay in use." : " No connection is trusted until it is fixed: only this Pi itself can open the page.") + fix);
+      said = key; return good ?? RESTRICTED;
+    }
+    let raw; try { raw = JSON.parse(text); } catch {
+      if (said !== text) log("Network settings: network.json is not valid JSON." + (good ? " The last good settings stay in use." : " No connection is trusted until it is fixed: only this Pi itself can open the page.") + fix);
+      said = text; return good ?? RESTRICTED;
+    }
+    const { config, problems } = cleanConfig(raw);
     if (problems.length && said !== text) log("Network settings: " + problems.join(" "));
     said = text;
-    return config;
+    return (good = config);
   };
 }
 
@@ -106,7 +120,7 @@ export class Home {
     if (this.#seen && this.#now() - this.#at <= 30000) return this.#seen;
     let list = [], cfg = cleanConfig(null).config;
     try { list = this.#interfaces(); } catch { /* no connections readable: only this Pi itself */ }
-    try { cfg = this.#config() ?? cfg; } catch { /* keep the automatic choice */ }
+    try { cfg = this.#config() ?? cfg; } catch { cfg = RESTRICTED; /* SEC-009: settings that cannot be read never widen trust */ }
     const trusted = [], skipped = [];
     for (const i of list) {
       if (i.internal) continue;

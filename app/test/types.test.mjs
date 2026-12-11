@@ -60,7 +60,7 @@ test("lights that are not connected get no driver; connecting one makes it", asy
   L.close();
 });
 
-test("a Govee single bulb gets colorwc, only when the color changes", async () => {
+test("a Govee single bulb gets colorwc when the color changes (and, BULB-001, again every 5 s)", async () => {
   const sent = []; let t = 0;
   const b = new GoveeBulb(async (c, x) => sent.push([c, x]), { sleep: async () => {}, now: () => t, status: async () => ({ on: true }) });
   await b.setPower(true); await b.setColors([[255, 0, 0]]); t += 1000; await b.setColors([[255, 0, 0]]); t += 1000; await b.setColors([[0, 0, 255]]);
@@ -77,4 +77,44 @@ test("the test kit: connect first; strand-only tests are refused on a single bul
   await assert.rejects(kit.show("l1", "groups"), /strands/); await assert.rejects(kit.show("l1", "motion"), /strands/);
   await kit.show("l1", "color", { color: "#00ff00" }); assert.deepEqual(p.light.colors, [[0, 255, 0]]);
   await kit.stop();
+});
+
+test("TRACE-002: a type change is saved only with a new place on the house, both ways; the light keeps its themes and settings", () => {
+  const s = new Store(mkdtempSync(join(tmpdir(), "types-")));
+  const strand = s.saveDevice({ name: "Roof", type: "strand", driver: "pretend", bulbs: 30, route: [["front", 100, 300, 700, 300]] });
+  const bulb = s.saveDevice({ name: "Porch", type: "bulb", driver: "pretend", route: [["front", 300, 330, 300, 330]] });
+  const t = s.saveTheme({ name: "Both", category: "Mine", colors: ["#ff0000", "#00ff00"], arrangement: "repeating", motion: "chase", speed: 50, direction: "ltr", brightness: 80, width: 2,
+    lights: [strand.id, bulb.id], individual: true, levels: { [strand.id]: 40, [bulb.id]: 60 }, dirEach: true, dirs: { [strand.id]: "rtl", [bulb.id]: "ltr" } });
+  assert.equal(t.levels[strand.id], 40); assert.equal(t.dirs[strand.id], "rtl");
+  // Both save paths send the whole light, so the store is where the rule holds: a new type with no place is refused, and nothing changes.
+  for (const [d, to] of [[strand, "bulb"], [bulb, "strand"]]) {
+    assert.throws(() => s.saveDevice({ ...d, type: to, route: [] }, d.id), /before changing its type/);
+    assert.equal(s.data.devices.find((x) => x.id === d.id).type, d.type, "unchanged after the refusal");
+  }
+  // With a new place, both changes are saved, under the same ID: theme membership and per-light settings stay.
+  const b2 = s.saveDevice({ ...strand, type: "bulb", route: [["front", 450, 320, 450, 320]] }, strand.id);
+  assert.deepEqual([b2.type, b2.bulbs, b2.route], ["bulb", 1, [["front", 450, 320, 450, 320]]]);
+  const s2 = s.saveDevice({ ...bulb, type: "strand", bulbs: 20, route: [["back", 100, 300, 500, 300]] }, bulb.id);
+  assert.deepEqual([s2.type, s2.bulbs], ["strand", 20]);
+  const t2 = s.theme(t.id);
+  assert.ok(t2.lights.includes(strand.id) && t2.lights.includes(bulb.id)); assert.equal(t2.levels[strand.id], 40); assert.equal(t2.dirs[strand.id], "rtl"); assert.equal(t2.levels[bulb.id], 60);
+  // Saving with the same type and no place is still allowed (a light can be added before it is marked).
+  assert.equal(s.saveDevice({ ...s2, route: [] }, bulb.id).route.length, 0);
+});
+
+test("BULB-001: a lost color is sent again within 5 s under a theme that holds one color, never more often than every 400 ms", async () => {
+  const sent = []; let t = 0, lose = 0;
+  // The first colorwc after power-on is "sent" (the UDP send succeeds) but never reaches the bulb.
+  let on = false; const send = async (c, x) => { sent.push([t, c, x]); if (c === "turn") on = x.value === 1; if (c === "colorwc" && lose-- > 0) return; };
+  const b = new GoveeBulb(send, { sleep: async () => {}, now: () => t, status: async () => ({ on }) });
+  const colorAt = () => sent.filter((s) => s[1] === "colorwc").map((s) => s[0]);
+  await b.setPower(true); lose = 1;
+  for (t = 0; t <= 12000; t += 120) await b.setColors([[255, 0, 0]]); // the player's 120 ms frames, one stable color
+  assert.deepEqual(colorAt(), [0, 5040, 10080], "sent at once, then again about every 5 s");
+  // App-driven power cycling: power on always sends the color again at the next frame.
+  await b.setPower(false); await b.setPower(true); const before = colorAt().length;
+  t += 120; await b.setColors([[255, 0, 0]]); assert.equal(colorAt().length, before + 1, "resent after power on");
+  // A burst of changes: never two sends closer than 400 ms.
+  sent.length = 0; for (let i = 0; i < 40; i++) { t += 50; await b.setColors([[i * 6, 0, 0]]); }
+  const at = colorAt(); for (let i = 1; i < at.length; i++) assert.ok(at[i] - at[i - 1] >= 400, `${at[i - 1]} then ${at[i]}`);
 });

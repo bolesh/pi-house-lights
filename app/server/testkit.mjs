@@ -15,7 +15,7 @@ export const PATTERNS = ["on", "off", "dim", "bright", "color", "scene", "sectio
 const clean = (v, max = 200) => (typeof v === "string" ? v.trim().slice(0, max) : typeof v === "number" && Number.isFinite(v) ? v : typeof v === "boolean" ? v : null);
 
 export class TestKit {
-  #player; #driver; #device; #file; #log; #now; #results = {}; #run = null; #timer = null; #stopAt = null;
+  #player; #driver; #device; #file; #log; #now; #results = {}; #run = null; #timer = null; #stopAt = null; #inflight = null;
   /** driver(id) and device(id) give the light's driver and its saved settings (bulbs). file: where answers are kept. */
   constructor({ player, driver, device, file, log = () => {}, now = () => Date.now() }) {
     this.#player = player; this.#driver = driver; this.#device = device; this.#file = file; this.#log = log; this.#now = now;
@@ -82,7 +82,12 @@ export class TestKit {
         await on(); await d.setBrightness(100);
         const slow = pattern === "long", n = bulbs;
         let k = 0, busy = false;
-        const frame = async () => { if (busy || !this.#run) return; busy = true; try { await paint(every((i) => [R, W, G][Math.floor((i + k) / 3) % 3], n)); k++; } catch (e) { this.#run && (this.#run.error = e.message); } busy = false; };
+        const run = this.#run;
+        const frame = async () => {
+          if (busy || this.#run !== run) return; busy = true;
+          const job = paint(every((i) => [R, W, G][Math.floor((i + k) / 3) % 3], n)); this.#inflight = job.catch(() => {});
+          try { await job; k++; } catch (e) { if (this.#run === run) run.error = e.message; } busy = false;
+        };
         await frame(); this.#timer = setInterval(frame, slow ? 1000 : FRAME_MS); this.#timer.unref?.(); break;
       }
     }
@@ -93,10 +98,14 @@ export class TestKit {
   /** Stop the test; the light goes back to what it should be showing, or off. */
   async stop() {
     this.#halt(); clearTimeout(this.#stopAt);
+    await this.#inflight; this.#inflight = null; // DEV-001: a frame already on its way finishes before the light is let go
     if (!this.#run) return null;
     this.#run = null; this.#player.unpause();
     return null;
   }
+  /** DEV-001: these lights' connection or type is about to change: a test on any of them (either light of a two-strand test) stops first,
+   *  so it never writes to a driver that is being replaced. */
+  async release(ids) { if (this.#run && ids.some((id) => id === this.#run.light || id === this.#run.with)) await this.stop(); }
   /** Save one answer: test is one of TESTS, key a short name ("on", "cover-40", "where"), value text, a number or yes/no. */
   answer(id, test, key, value) {
     if (!this.#device(id)) throw new Error("That light is not in Settings > Devices.");

@@ -8,7 +8,8 @@
 #   4. Stops the app, copies your data (data/app) and the old service file to data/backups/before-update-<date> while nothing is writing,
 #      switches to the new copy and starts it.
 #   5. Waits until the service is running AND its own process answers as Pi House Lights, with the version just installed.
-#      If it does not, it goes back by itself: the copy that worked before, its service file and your data from step 4.
+#      If it does not, or if anything fails once the app is stopped in step 4, it goes back by itself: the copy that worked before,
+#      its service file (and so its ports) and, if the new version ran, your data from step 4. Then it checks the old version answers.
 # The service runs release/current, never this git folder, so "git pull" changes nothing until this script has checked the new version.
 # It never touches your lights: a fresh install has no lights until you add one in Settings > Devices.
 # Other ports: PI_HOUSE_LIGHTS_PORTS=8091,80 bash setup/install.sh (the first is required; the others are optional).
@@ -134,56 +135,78 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="$DATA/backups/before-update-$STAMP"
 OLD_VERSION="$(cat "$RELEASES/current/VERSION" 2>/dev/null || true)"
 HAD_UNIT=""; [ -f "$UNIT_PATH" ] && HAD_UNIT=1
+# The old version's first port, from its own service file: after going back, that is where it answers (PI-010).
+OLD_FIRST=""; [ -n "$HAD_UNIT" ] && OLD_FIRST="$(grep -oE -- '--port"? +"?[0-9]+' "$UNIT_PATH" | grep -oE '[0-9]+$' | head -1 || true)"
+OLD_FIRST="${OLD_FIRST:-$FIRST}"
+WAS_ACTIVE=""; systemctl is-active --quiet "$SERVICE" 2>/dev/null && WAS_ACTIVE=1
+# What has been changed so far, so going back undoes exactly that.
+MOVED_OLD="" SWITCHED="" UNIT_CHANGED="" RAN_NEW=""
+
+# Ready: systemd says the service is running, and the service's own process answers on the port as Pi House Lights, with that version.
+ready() { # port version
+  local pid; systemctl is-active --quiet "$SERVICE" || return 1
+  pid="$(main_pid)"; [ "$pid" != 0 ] || return 1
+  "$NODE" "$REPO/setup/ready.mjs" --port "$1" --pid "$pid" --version "$2" --quiet
+}
+wait_ready() { # port version
+  for _ in $(seq 1 "$WAIT_S"); do
+    if ready "$1" "$2"; then sleep 2; ready "$1" "$2" && return 0; fi # and it stays up
+    sleep 1
+  done
+  return 1
+}
+# Puts back what step 4 changed and starts the old version again (PI-009: whatever failed, once the app was stopped).
+go_back() { # what went wrong
+  trap - ERR; set +e
+  echo "$1" >&2
+  sudo systemctl stop "$SERVICE" 2>/dev/null
+  [ -d "$NEXT" ] && rm -rf "$NEXT"
+  if [ -n "$SWITCHED" ]; then rm -rf "$RELEASES/failed"; mv "$RELEASES/current" "$RELEASES/failed"; fi
+  if [ -n "$MOVED_OLD" ] && [ ! -d "$RELEASES/current" ]; then mv "$RELEASES/previous" "$RELEASES/current"; fi
+  if [ -n "$UNIT_CHANGED" ]; then
+    if [ -n "$HAD_UNIT" ]; then sudo install -m 644 "$BACKUP/$SERVICE.service" "$UNIT_PATH"; else sudo systemctl disable "$SERVICE" >/dev/null 2>&1; sudo rm -f "$UNIT_PATH"; fi
+  fi
+  if [ -n "$RAN_NEW" ] && [ -d "$BACKUP/app" ]; then rm -rf "$DATA/app"; cp -a "$BACKUP/app" "$DATA/app"; fi
+  sudo systemctl daemon-reload
+  if [ -z "$OLD_VERSION" ] || [ -z "$HAD_UNIT" ]; then go_back_hint; stop "Version $NEW could not be installed, and there was no earlier version here to go back to. See the message above."; fi
+  local data="your data as it was"; [ -n "$RAN_NEW" ] || data="your data untouched"
+  if [ -z "$WAS_ACTIVE" ]; then stop "Version $NEW could not be installed. Version $OLD_VERSION is back in place, with $data. It was not running before, so it was not started."; fi
+  say "Going back to the version that worked before ($OLD_VERSION)..."
+  sudo systemctl start "$SERVICE"
+  if wait_ready "$OLD_FIRST" "$OLD_VERSION"; then
+    stop "Version $NEW did not work, so the app is back on version $OLD_VERSION (port $OLD_FIRST), with $data.$([ -n "$SWITCHED" ] && echo " The new copy is kept in release/failed.")"
+  fi
+  stop "Version $NEW did not work, and going back to $OLD_VERSION did not either. See: journalctl -u $SERVICE -n 50"
+}
+
 sudo systemctl stop "$SERVICE" 2>/dev/null || true
+trap 'go_back "Something failed while switching (line $LINENO), after the app was stopped."' ERR
 mkdir -p "$BACKUP"
 [ -n "$(ls -A "$DATA/app" 2>/dev/null)" ] && cp -a "$DATA/app" "$BACKUP/app"
 [ -n "$HAD_UNIT" ] && cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"
 echo "Your data is copied to data/backups/$(basename "$BACKUP") (the app was stopped, so the copy is complete)."
 find "$DATA/backups" -mindepth 1 -maxdepth 1 -type d -name 'before-update-*' | sort | head -n -5 | while read -r old; do rm -rf "$old"; done # keep the last 5
 rm -rf "$RELEASES/previous"
-[ -d "$RELEASES/current" ] && mv "$RELEASES/current" "$RELEASES/previous"
-mv "$NEXT" "$RELEASES/current"
-sudo install -m 644 "$UNIT/final" "$UNIT_PATH"
+if [ -d "$RELEASES/current" ]; then mv "$RELEASES/current" "$RELEASES/previous"; MOVED_OLD=1; fi
+mv "$NEXT" "$RELEASES/current"; SWITCHED=1
+UNIT_CHANGED=1; sudo install -m 644 "$UNIT/final" "$UNIT_PATH"
 rm -rf "$UNIT"
 sudo systemctl daemon-reload
 sudo systemctl enable "$SERVICE" >/dev/null 2>&1
-sudo systemctl start "$SERVICE"
+RAN_NEW=1; sudo systemctl start "$SERVICE"
 
 # ---------- 5. Is it really this app, this version? ----------
 say "5. Waiting for the app to answer..."
-# Ready: systemd says the service is running, and the service's own process answers on the port as Pi House Lights, with this version.
-ready() { # port version
-  local pid; systemctl is-active --quiet "$SERVICE" || return 1
-  pid="$(main_pid)"; [ "$pid" != 0 ] || return 1
-  "$NODE" "$REPO/setup/ready.mjs" --port "$1" --pid "$pid" --version "$2" --quiet
-}
-wait_ready() { # version
-  for _ in $(seq 1 "$WAIT_S"); do
-    if ready "$FIRST" "$1"; then sleep 2; ready "$FIRST" "$1" && return 0; fi # and it stays up
-    sleep 1
-  done
-  return 1
-}
-if ! wait_ready "$NEW"; then
+if ! wait_ready "$FIRST" "$NEW"; then
+  trap - ERR
   echo "The new version did not start properly. What it said:" >&2
   journalctl -u "$SERVICE" -n 20 --no-pager >&2 2>/dev/null || true
   "$NODE" "$REPO/setup/ready.mjs" --port "$FIRST" --version "$NEW" >&2 || true
-  if [ -d "$RELEASES/previous" ]; then
-    say "Going back to the version that worked before ($OLD_VERSION)..."
-    sudo systemctl stop "$SERVICE" || true
-    rm -rf "$RELEASES/failed"; mv "$RELEASES/current" "$RELEASES/failed"; mv "$RELEASES/previous" "$RELEASES/current"
-    if [ -n "$HAD_UNIT" ]; then sudo install -m 644 "$BACKUP/$SERVICE.service" "$UNIT_PATH"; fi
-    if [ -d "$BACKUP/app" ]; then rm -rf "$DATA/app"; cp -a "$BACKUP/app" "$DATA/app"; fi
-    sudo systemctl daemon-reload
-    sudo systemctl start "$SERVICE" || true
-    if wait_ready "$OLD_VERSION"; then
-      stop "Version $NEW did not work, so the app is back on version $OLD_VERSION, with your data as it was. The new copy is kept in release/failed."
-    fi
-    stop "Version $NEW did not work, and going back to $OLD_VERSION did not either. See: journalctl -u $SERVICE -n 50"
-  fi
+  if [ -n "$MOVED_OLD" ]; then go_back "Version $NEW did not answer as the app."; fi
   go_back_hint
   stop "The app is not working yet. See: journalctl -u $SERVICE -n 50"
 fi
+trap - ERR
 echo "$NEW" >"$GOOD"
 WORKS=()
 for p in ${PORTS//,/ }; do

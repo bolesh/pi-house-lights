@@ -8,7 +8,7 @@ const limit = (job) => { let t; return Promise.race([job, new Promise((_, no) =>
 const fresh = () => ({ busy: false, lastSent: -Infinity, answered: -Infinity, retryAt: 0, sent: null, power: null, level: null, error: null, fails: 0, gen: 0, ours: false });
 
 export class Player {
-  #drivers = {}; #now; #log; #center; #lay = {}; #state = {}; #timer = null; #want = {}; #starts = new Map(); #paused = new Set();
+  #drivers = {}; #now; #log; #center; #lay = {}; #state = {}; #timer = null; #want = {}; #starts = new Map(); #paused = new Set(); #held = new Set();
   /** devices: the saved lights (for where their bulbs are); drivers: { [id]: driver }. */
   constructor(drivers = {}, { now = () => Date.now(), devices = [], log = () => {}, center = null } = {}) {
     this.#now = now; this.#log = log; this.#center = center; this.setLights(devices, drivers);
@@ -35,6 +35,16 @@ export class Player {
   async pause(ids) {
     for (const id of ids) { this.#paused.add(id); this.#state[id].ours = true; }
     for (let i = 0; i < 1200 && ids.some((id) => this.#state[id]?.busy); i++) await new Promise((r) => setTimeout(r, 10));
+  }
+  /** DEV-001: replace these lights' drivers safely. Nothing new is sent to them, anything already on its way finishes, and only then
+   *  make() runs (it closes the old drivers and makes the new ones: { devices, drivers }). Playback then goes on with the new drivers. */
+  async replace(ids, make) {
+    for (const id of ids) this.#held.add(id);
+    try {
+      for (let i = 0; i < 1200 && ids.some((id) => this.#state[id]?.busy); i++) await new Promise((r) => setTimeout(r, 10));
+      const { devices, drivers } = await make();
+      this.setLights(devices, drivers);
+    } finally { for (const id of ids) this.#held.delete(id); }
   }
   /** Take them back: each gets what it should be showing, or Off. */
   unpause() {
@@ -66,7 +76,7 @@ export class Player {
     for (const [id, w] of Object.entries(this.#want)) { const k = w.key + w.body; sets.set(k, [...(sets.get(k) ?? []), id]); }
     for (const ids of sets.values()) { const w = this.#want[ids[0]]; Object.assign(colorsFor, frame({ ...w.theme, lights: ids }, (now - this.#starts.get(w.key)) / 1000, this.#lay)); }
     for (const [id, s] of Object.entries(this.#state)) {
-      if (s.busy || now < s.retryAt || this.#paused.has(id)) continue;
+      if (s.busy || now < s.retryAt || this.#paused.has(id) || this.#held.has(id)) continue;
       const w = this.#want[id], on = !!w && !!colorsFor[id];
       if (!on && (s.power === false || !s.ours)) continue; // never touch a light we have not used
       const colors = on ? colorsFor[id] : null, key = on ? JSON.stringify(colors) : null;

@@ -68,6 +68,9 @@ export class Strand {
  *  and at most every GAP_MS so a fading theme does not flood the bulb. status() asks what it reports, like Strand. */
 export class GoveeBulb {
   static GAP_MS = 400;
+  /** BULB-001: UDP has no delivery receipt, so a color can be lost on the way. The same color is sent again after this long, so a lost one
+   *  is put right within seconds under a theme that holds one color. Sends never come closer together than GAP_MS. */
+  static REFRESH_MS = 5000;
   #send; #sleep; #status; #now; #last = null; #at = -Infinity;
   constructor(send, { sleep = wait, status = async () => null, now = () => Date.now() } = {}) { this.#send = send; this.#sleep = sleep; this.#status = status; this.#now = now; }
   async setPower(on) {
@@ -87,7 +90,8 @@ export class GoveeBulb {
   /** colors: one color (a list of one, as the player sends every light). */
   async setColors(colors) {
     const [r, g, b] = colors[0] ?? [0, 0, 0], key = r + "," + g + "," + b;
-    if (key === this.#last || this.#now() - this.#at < GoveeBulb.GAP_MS) return;
+    const since = this.#now() - this.#at;
+    if (since < GoveeBulb.GAP_MS || (key === this.#last && since < GoveeBulb.REFRESH_MS)) return;
     await this.#send("colorwc", { color: { r, g, b }, colorTemInKelvin: 0 });
     this.#last = key; this.#at = this.#now();
   }

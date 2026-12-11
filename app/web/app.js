@@ -805,6 +805,8 @@ async function devSave() {
   } });
   return false;
  }
+ // TRACE-002: a new type needs its own place on the house (a strand's path is not a bulb's spot, and the other way round).
+ if (d.typeWas && typeOf(d) !== d.typeWas && !d.route?.length) { $("#derr").textContent = "Mark where it is on your house first (Mark It On Your House), or change the type back."; return false; }
  const r = await inDlg("/api/device", { device: devBody(d), id: d.id }); if (!r) return false;
  toast("Saved " + name); if (screen === "settings") settings();
 }
@@ -835,12 +837,19 @@ function connDlg() {
 }
 async function connSave() {
  const d = dv; if (!d.driver) { $("#derr").textContent = "Pick how the app connects to it."; return false; }
- if (typeOf(d) === "strand" && +d.bulbs > mostOf(d.driver)) d.bulbs = mostOf(d.driver);
- const first = !d.was, r = await inDlg("/api/device", { device: devBody(d), id: d.id }); if (!r) return false;
+ // TRACE-002: Connect saves the connection only. Unsaved changes in Edit (name, type, where it is, bulbs) are not committed here:
+ // they stay in Edit, to be saved there (where a new type must have a new place first).
+ const saved = S.devices.find((x) => x.id === d.id), body = saved ? { ...devBody(d), name: saved.name, type: typeOf(saved), route: saved.route, bulbs: saved.bulbs } : devBody(d);
+ if (body.type === "strand" && +body.bulbs > mostOf(d.driver)) body.bulbs = mostOf(d.driver);
+ const first = !d.was, r = await inDlg("/api/device", { device: body, id: d.id }); if (!r) return false;
  await poll(); if (screen === "settings") settings();
  toast("Connected " + d.name.trim());
  if (first) { testNextDlg(d.id); return false; }
- if (dvBack) { const id = d.id; dvBack = null; A.devedit(id); return false; }
+ if (dvBack) { // back to Edit with its unsaved changes, and the connection as now saved
+  const back = dvBack, now = S.devices.find((x) => x.id === d.id) ?? {}; dvBack = null;
+  dv = { ...back, ...Object.fromEntries(Object.entries(now).filter(([k]) => !["name", "type", "route", "bulbs"].includes(k))), key: "" };
+  devDlg(); return false;
+ }
 }
 /** After step 2: test it now, or later. */
 function testNextDlg(id) {
@@ -948,7 +957,7 @@ const sidesOf = (route) => legsOf(route).map((L) => sideName(L.view)).filter((n,
 const whereText = (route) => (route.length ? sidesOf(route).join(" → ") : "Not On The House Yet");
 const trLeg = () => trc.legs[trc.legs.length - 1];
 function openTrace(o) {
- trc = { name: o.name, type: o.type === "bulb" ? "bulb" : "strand", legs: legsOf(o.route ?? []), skip: o.skip ?? null, fresh: !!o.fresh, done: o.done, back: o.back ?? null, picking: false };
+ trc = { name: o.name, type: o.type === "bulb" ? "bulb" : "strand", was: o.route ?? [], legs: legsOf(o.route ?? []), skip: o.skip ?? null, fresh: !!o.fresh, done: o.done, back: o.back ?? null, picking: false };
  if (trc.type === "bulb") trc.legs = trc.legs.slice(0, 1).map((L) => ({ view: L.view, pts: L.pts.slice(0, 1) }));
  trc.look = trc.legs.length ? trLeg().view : null; traceDlg();
 }
@@ -1031,7 +1040,7 @@ Object.assign(A, {
  trpickx: () => { trc.picking = false; traceDlg(); },
  trside: (v) => { trc.legs.push({ view: v, pts: [] }); trc.look = v; trc.picking = false; traceDlg(); },
  trcancel: () => { const t = trc; trc = null; if (t?.back) t.back(); else dlg.close(); },
- trsave: async (v, b) => { const route = routeOf(trc.legs); if (!route.length) { $("#derr").textContent = trc.type === "bulb" ? "Tap where the bulb is first." : "Tap where the light hangs first."; return; } b.disabled = true; try { await trc.done(route); } finally { b.disabled = false; } },
+ trsave: async (v, b) => { const route = E.keepCounts(routeOf(trc.legs), trc.was); if (!route.length) { $("#derr").textContent = trc.type === "bulb" ? "Tap where the bulb is first." : "Tap where the light hangs first."; return; } b.disabled = true; try { await trc.done(route); } finally { b.disabled = false; } },
 });
 // ---------- Add A Light test kit (Settings > Devices > Test) ----------
 // The app shows a pattern on one light; the person watches it and answers. Answers are saved and can be copied for any AI.

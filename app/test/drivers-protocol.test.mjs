@@ -229,3 +229,25 @@ test("WLED-005: refused replies are let go at once (body cancelled), and the ide
   await named.setPower(true);
   assert.deepEqual(f.calls.filter((c) => c[0].endsWith("/json/info")).map((c) => c[0]), ["http://192.168.50.31/json/info", "http://192.168.50.32/json/info"]);
 });
+
+test("WLED-006: when the name points to a new address, no color goes there until that exact address answers as WLED", async () => {
+  let t = 0, addr = "192.168.50.31", other = false;
+  const f = fakeWled(), log = [];
+  const http = async (u, o) => { log.push("http " + u.replace(/^http:\/\//, "")); return other && u.includes("192.168.50.32") ? reply(u.endsWith("/json/info") ? { name: "printer" } : { ok: 1 }) : f.http(u, o); };
+  const w = new Wled("wled-roof.local", { bulbs: 3, http, udp: async (b, ip) => { log.push("udp " + ip); }, home: testHome(), now: () => t, lookup: async () => ({ address: addr, family: 4 }) });
+  await w.setColors(C3);
+  assert.deepEqual(log, ["http 192.168.50.31/json/info", "http 192.168.50.31/json/state", "udp 192.168.50.31"]);
+  // Within CHECK_MS on the same address: colors only, no new check.
+  t = 5000; log.length = 0; await w.setColors(C3); assert.deepEqual(log, ["udp 192.168.50.31"]);
+  // A routine state check at 55 s (the old address), then the name now points to another device at 61 s: inside the 15 s window
+  // of that check, which was made at the OLD address, so it must not count for the new one.
+  t = 55000; log.length = 0; await w.setColors(C3); assert.deepEqual(log, ["http 192.168.50.31/json/state", "udp 192.168.50.31"]);
+  addr = "192.168.50.32"; other = true; t = 61000; log.length = 0;
+  await assert.rejects(w.setColors(C3), /not like a WLED controller/);
+  assert.ok(!log.some((x) => x.startsWith("udp")), "nothing sent to the unchecked address: " + log.join(", "));
+  assert.equal(log[0], "http 192.168.50.32/json/info");
+  // The new address is a real WLED: it is checked first, then colors go to it (and only to it).
+  other = false; log.length = 0; t = 62000;
+  await w.setColors(C3);
+  assert.deepEqual(log, ["http 192.168.50.32/json/info", "http 192.168.50.32/json/state", "udp 192.168.50.32"]);
+});

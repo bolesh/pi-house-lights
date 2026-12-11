@@ -6,7 +6,8 @@
 //   node app/tools/networks.mjs interfaces auto      back to the automatic choice (wired and Wi-Fi connections only)
 //   node app/tools/networks.mjs remove 10.8.0.0/24   takes a network out again
 // Add --data <folder> when the app's data is not in data/app. The choices are saved in <data>/network.json, which updates and restarts keep.
-// The app reads the file again within 30 seconds; no restart needed.
+// The app reads the file again within 30 seconds; no restart needed. A damaged file is never edited here (fix it, or delete it for the
+// automatic choice); the app meanwhile keeps the last good settings, or trusts no connection after a restart (SEC-009).
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +16,11 @@ import { Home, checkNet, cleanConfig, configFile } from "../server/network.mjs";
 
 const { values: o, positionals: [cmd, arg] } = parseArgs({ allowPositionals: true, options: { data: { type: "string", default: fileURLToPath(new URL("../../data/app", import.meta.url)) } } });
 const dir = resolve(o.data), file = join(dir, "network.json");
-const load = () => { try { return cleanConfig(JSON.parse(readFileSync(file, "utf8"))).config; } catch { return cleanConfig(null).config; } };
+// A missing file is the automatic choice. A damaged one is never quietly replaced by an edit that starts from automatic (SEC-009).
+const load = () => {
+  let text; try { text = readFileSync(file, "utf8"); } catch (e) { if (e?.code === "ENOENT") return cleanConfig(null).config; fail(`${file} could not be read (${e?.code ?? e}). Fix its permissions, or delete it to go back to the automatic choice.`); }
+  try { return cleanConfig(JSON.parse(text)).config; } catch { fail(`${file} is damaged (not valid JSON), so it was not changed. Fix it by hand, or delete it to go back to the automatic choice, then run this again.`); }
+};
 const save = (c) => {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const out = { ...(c.interfaces && { interfaces: c.interfaces }), allow: c.allow, lights: c.lights };
@@ -24,7 +29,7 @@ const save = (c) => {
 const fail = (m) => { console.error(m); process.exit(1); };
 
 try {
-  const c = load();
+  const c = cmd ? load() : null;
   if (cmd === "allow" || cmd === "lights") {
     if (!arg) fail(`Which network? Like: node app/tools/networks.mjs ${cmd} 10.8.0.0/24`);
     const n = checkNet(arg);

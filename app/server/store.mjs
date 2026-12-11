@@ -88,7 +88,12 @@ export class Store {
       const v = cleanDevice(x, id === undefined ? null : d.devices.find((y) => y.id === id));
       if (d.devices.some((y) => y.id !== id && same(y.name, v.name))) throw new Error("That name is already used. Type a different name.");
       if (v.device && d.devices.some((y) => y.id !== id && y.driver === v.driver && y.device === v.device)) throw new Error("That Device ID is already added.");
-      if (id !== undefined) { const i = d.devices.findIndex((y) => y.id === id); if (i < 0) throw gone("light"); return (d.devices[i] = { id, ...v }); }
+      if (id !== undefined) {
+        const i = d.devices.findIndex((y) => y.id === id); if (i < 0) throw gone("light");
+        // TRACE-002: a light that changes type needs its new place on the house in the same save; its old one does not fit the new type.
+        if ((d.devices[i].type ?? "strand") !== v.type && !v.route.length) throw new Error("Mark where it is on your house before changing its type.");
+        return (d.devices[i] = { id, ...v });
+      }
       const before = lightIds(d), made = { id: "l" + d.nextLight++, ...v };
       d.devices.push(made);
       for (const t of d.themes) { t.lights = grow(t.lights, before, made.id); t.levels = { ...t.levels, [made.id]: t.brightness }; t.dirs = { ...t.dirs, [made.id]: t.direction }; }

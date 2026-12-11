@@ -51,7 +51,7 @@ test("PI-006: ready means the service is active and its own process answers as t
   assert.match(s, /pid=\$pid,/); // a port is "the app's" only when the service's own process listens on it
   assert.match(s, /lines="\$\(sudo ss -ltnpH/); // without sudo, ss cannot name the service's process (its capability hides it), so the app looked like "another program"
   assert.match(s, /\[ "\$p" = "\$FIRST" \] && stop "Another program is using port/);
-  order(s, "--test app/test/*.test.mjs", "port_user", 'sudo systemctl stop "$SERVICE"', 'sudo systemctl start "$SERVICE"', 'if ! wait_ready "$NEW"', 'echo "$NEW" >"$GOOD"');
+  order(s, "--test app/test/*.test.mjs", "port_user", 'sudo systemctl stop "$SERVICE"', 'sudo systemctl start "$SERVICE"', 'if ! wait_ready "$FIRST" "$NEW"', 'echo "$NEW" >"$GOOD"');
   // Node 22 (the version this script installs) does not take a folder after --test: the files are listed (the shell expands the pattern).
   assert.ok(!/--test app\/test\/(\s|"|$)/m.test(s), "tests are run as a file list, not a folder");
   assert.equal(s.match(/>"\$GOOD"/g).length, 1, "last-good-version is written in one place only, after the new version is ready");
@@ -59,8 +59,21 @@ test("PI-006: ready means the service is active and its own process answers as t
 
 test("PI-007: a consistent backup (app stopped), the old service file kept, automatic going back, and systemd-analyze's exit code respected", () => {
   const s = script();
-  order(s, 'sudo systemctl stop "$SERVICE"', 'cp -a "$DATA/app" "$BACKUP/app"', 'cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"', 'mv "$NEXT" "$RELEASES/current"', 'sudo systemctl start "$SERVICE"');
-  order(s, 'if [ -d "$RELEASES/previous" ]', 'mv "$RELEASES/previous" "$RELEASES/current"', 'sudo install -m 644 "$BACKUP/$SERVICE.service" "$UNIT_PATH"', 'cp -a "$BACKUP/app" "$DATA/app"', 'wait_ready "$OLD_VERSION"');
+  order(s, "go_back() {", 'sudo systemctl stop "$SERVICE" 2>/dev/null || true', 'cp -a "$DATA/app" "$BACKUP/app"', 'cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"', 'mv "$NEXT" "$RELEASES/current"', 'sudo systemctl start "$SERVICE"');
+  order(s, "go_back() {", 'mv "$RELEASES/previous" "$RELEASES/current"', 'sudo install -m 644 "$BACKUP/$SERVICE.service" "$UNIT_PATH"', 'cp -a "$BACKUP/app" "$DATA/app"', 'wait_ready "$OLD_FIRST" "$OLD_VERSION"');
+});
+
+test("PI-009 / PI-010: once the app is stopped, any failure goes back (not only a failed readiness check), checked on the old version's own port", () => {
+  const s = script();
+  // The ERR trap is set right after the stop, and cleared only once the new version is ready.
+  order(s, 'sudo systemctl stop "$SERVICE" 2>/dev/null || true', "trap 'go_back ", 'mkdir -p "$BACKUP"', 'rm -rf "$RELEASES/previous"', 'mv "$NEXT" "$RELEASES/current"; SWITCHED=1',
+    'UNIT_CHANGED=1; sudo install -m 644 "$UNIT/final" "$UNIT_PATH"', 'RAN_NEW=1; sudo systemctl start "$SERVICE"', 'if ! wait_ready "$FIRST" "$NEW"', "trap - ERR", 'echo "$NEW" >"$GOOD"');
+  // Going back undoes only what was changed, and puts the data back only when the new version ran.
+  assert.match(s, /if \[ -n "\$SWITCHED" \]; then rm -rf "\$RELEASES\/failed"; mv "\$RELEASES\/current" "\$RELEASES\/failed"; fi/);
+  assert.match(s, /if \[ -n "\$RAN_NEW" \] && \[ -d "\$BACKUP\/app" \]/);
+  // PI-010: the old first port comes from the old service file, read before it is replaced.
+  order(s, 'OLD_FIRST="$(grep -oE', 'cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"', 'sudo install -m 644 "$UNIT/final" "$UNIT_PATH"');
+  assert.ok(!/wait_ready "\$OLD_VERSION"/.test(s), "the old version is never checked on the new port");
   assert.match(s, /if ! OUT="\$\(systemd-analyze verify "\$UNIT\/\$SERVICE\.service" 2>&1\)"; then/);
   assert.ok(!/systemd-analyze verify[^\n]*\| *grep/.test(s), "verify's result is not decided by grep");
   assert.match(s, /^umask 077$/m); assert.match(s, /chmod 700 "\$DATA" "\$DATA\/backups"/);

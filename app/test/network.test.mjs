@@ -1,7 +1,7 @@
 // Who counts as home: the page (Home.page) and the lights (Home.checkLight, lightAddress). Audit 001: SEC-001, SEC-005. Audit 002: SEC-007, SEC-008.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseNet, inNet, readInterfaces, Home, checkNet, cleanConfig, configFile, isHomeName, lightAddress, isPrivate } from "../server/network.mjs";
@@ -67,10 +67,39 @@ test("SEC-007: the owner's choices are kept in network.json; a broken file only 
     let t = 0; const h = new Home({ interfaces: () => readInterfaces(IFACES), config: cfg, now: () => t });
     assert.ok(h.page("10.66.0.9"));
     writeFileSync(f, "{ not json"); t = 31000;
-    assert.ok(!h.page("10.66.0.9")); assert.ok(h.page("192.168.50.7")); assert.match(said.join(), /could not be read/);
+    assert.ok(h.page("10.66.0.9"), "SEC-009: a damaged file keeps the last good settings"); assert.ok(h.page("192.168.50.7")); assert.match(said.join(), /not valid JSON.*last good settings/);
     writeFileSync(f, JSON.stringify({ allow: ["0.0.0.0/0"] })); t = 62000;
     assert.ok(!h.page("8.8.8.8")); assert.ok(!h.page("10.66.0.9")); assert.match(said.join(), /allow:/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("SEC-009: a network.json that is damaged when the app starts trusts no connection, never the automatic choice", () => {
+  const dir = mkdtempSync(join(tmpdir(), "net-")), f = join(dir, "network.json"), said = [];
+  try {
+    writeFileSync(f, JSON.stringify({ interfaces: ["eth0"] }).slice(0, 12)); // cut short, as a full SD card or a power cut would leave it
+    const h = new Home({ interfaces: () => readInterfaces(IFACES), config: configFile(f, (m) => said.push(m)) });
+    assert.ok(!h.page("192.168.50.7"), "the home network is not trusted"); assert.ok(h.page("127.0.0.1"), "this Pi itself still is");
+    assert.deepEqual(h.state.trusted, []); assert.match(h.lightProblem("192.168.50.30"), /home network/);
+    assert.match(said.join(), /not valid JSON.*No connection is trusted.*networks\.mjs/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("SEC-009: a network.json that cannot be read (not missing) trusts no connection; a missing one is automatic", () => {
+  const dir = mkdtempSync(join(tmpdir(), "net-")), f = join(dir, "network.json"), said = [];
+  try {
+    mkdirSync(f); // reading it fails with EISDIR, like a permission or disk error would
+    let t = 0; const h = new Home({ interfaces: () => readInterfaces(IFACES), config: configFile(f, (m) => said.push(m)), now: () => t });
+    assert.ok(!h.page("192.168.50.7")); assert.match(said.join(), /could not be read \(EISDIR\)/);
+    rmSync(f, { recursive: true }); t = 31000;
+    assert.ok(h.page("192.168.50.7"), "deleting the file is the owner's way back to automatic");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("SEC-009: settings that throw, or interfaces that are not a list, trust no connection", () => {
+  const h = new Home({ interfaces: () => readInterfaces(IFACES), config: () => { throw new Error("disk"); } });
+  assert.ok(!h.page("192.168.50.7"));
+  const { config, problems } = cleanConfig({ interfaces: "eth0" });
+  assert.deepEqual(config.interfaces, []); assert.match(problems.join(), /No connection is trusted/);
 });
 
 test("SEC-007: a new address from the router (DHCP) is picked up within 30 seconds, without a restart", () => {
@@ -109,4 +138,16 @@ test("SEC-008: a light's name is checked on the address it points to, again on e
   names["wled-roof.local"] = "93.184.216.34"; // the name now points outside
   await assert.rejects(lightAddress("wled-roof.local", { lookup, home: h }), /not an address on your home network/);
   assert.ok(isPrivate("172.31.0.1") && !isPrivate("172.32.0.1"));
+});
+
+test("SEC-009: the networks tool will not edit a damaged network.json (an edit would start from the automatic choice)", async () => {
+  const { spawnSync } = await import("node:child_process"), { readFileSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "net-")), f = join(dir, "network.json"), tool = new URL("../tools/networks.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+  try {
+    writeFileSync(f, '{ "interfaces": ["eth0"], "allow": [');
+    const r = spawnSync(process.execPath, [tool, "--data", dir, "allow", "10.8.0.0/24"], { encoding: "utf8" });
+    assert.equal(r.status, 1); assert.match(r.stderr, /damaged/); assert.equal(readFileSync(f, "utf8"), '{ "interfaces": ["eth0"], "allow": [', "file left as it was");
+    rmSync(f); const ok = spawnSync(process.execPath, [tool, "--data", dir, "allow", "10.8.0.0/24"], { encoding: "utf8" });
+    assert.equal(ok.status, 0, ok.stderr); assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).allow, ["10.8.0.0/24"]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
