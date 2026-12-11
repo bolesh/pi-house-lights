@@ -170,3 +170,12 @@ test("gradient repeats run the colors around the strand that many times and stay
   assert.equal(E.cleanTheme({ ...t, repeats: undefined }).repeats, 1); // old themes keep one run
   assert.equal(E.cleanTheme({ ...t, repeats: 30 }).repeats, 8);
 });
+
+test("Color Start: a strand's colors can begin part of the way along it; other lights and old themes are unchanged", () => {
+  const lay = E.layout(DEVICES), [a1, a2] = IDS, o = { colors: ["#00e070", "#00c8c0", "#1838ff", "#7a14f0"], motion: "still", arrangement: "gradient" };
+  const a = th(o), b = th({ ...o, starts: { [a1]: 50 } }), n = lay[a1].n, sh = E.shiftFor(b, a1, n);
+  assert.equal(a.starts[a1], 0); assert.equal(th({ starts: { [a1]: 400 } }).starts[a1], E.START_MAX); assert.throws(() => th({ starts: { [a1]: "x" } }));
+  assert.equal(sh, Math.round(n / 2));
+  const fa = E.frame(a, 3, lay), fb = E.frame(b, 3, lay);
+  assert.deepEqual(fb[a1][0], fa[a1][sh]); assert.deepEqual(fb[a2], fa[a2]);
+});

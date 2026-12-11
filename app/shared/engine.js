@@ -107,6 +107,7 @@ export function pointColor(th, i, n, t, mid = (n - 1) / 2, solid = false) {
   if (th.motion === "twinkle") bright = 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(s * 0.8 + i * i * 2.7)) ** 2;
   const reps = th.arrangement === "gradient" ? th.repeats ?? 1 : 1; // Gradient: how many times the colors run around the strand
   const at = (q) => {
+    q += th.shift ?? 0; // Color Start: where along the strand the colors begin
     if (th.arrangement === "gradient" && !solid) { const g = mod((q / n) * k * reps, k), j = Math.floor(g) % k; return mix(c[j], c[(j + 1) % k], g - Math.floor(g)); }
     return c[mod(Math.floor((th.arrangement === "repeating" ? q / th.width : th.arrangement === "blocks" && th.block ? q / th.block : (q / n) * k * reps) + 1e-6), k)];
   };
@@ -137,6 +138,10 @@ export const strand = (th, id) => {
   return { ...th, direction: dirOf(th, id), motion: motionOf(th, id), speed: speedOf(th, id) };
 };
 export const withDir = strand;
+/** Color Start: each strand's colors can begin part of the way along it (0-95%), so a color sits on another side of the house.
+ *  Points to move by on a strand of n. */
+export const START_MAX = 95;
+export const shiftFor = (th, id, n) => Math.round(((th.starts?.[id] ?? 0) / 100) * n);
 /** Brightness (5-100) a theme gives one light. */
 export const levelOf = (th, id) => (th.individual ? th.levels?.[id] ?? th.brightness : th.brightness);
 
@@ -145,7 +150,7 @@ export function frame(th, t, lay) {
   const out = {};
   for (const id of th.lights) {
     if (!lay[id]) continue;
-    const { n, mid, one } = lay[id], own = strand(th, id);
+    const { n, mid, one } = lay[id], own = { ...strand(th, id), shift: shiftFor(th, id, n) };
     if (one) { out[id] = [bulbColor(own, t)]; continue; }
     out[id] = Array.from({ length: n }, (_, i) => pointColor(own, i, n, t, mid));
   }
@@ -173,10 +178,11 @@ export function cleanTheme(x, ids = []) {
   if (ids.length && !lights.length) throw new Error("Pick at least one light.");
   const colors = x.colors.map(hex), brightness = num(x.brightness, 5, 100, "Brightness"), direction = oneOf(x.direction, DIRECTIONS, "Direction");
   const motion = oneOf(x.motion, MOTIONS, "Motion"), speed = num(x.speed, 0, 100, "Speed"), motionEach = x.motionEach === true && lights.length > 1;
-  const levels = {}, dirs = {}, motions = {}, speeds = {};
+  const levels = {}, dirs = {}, motions = {}, speeds = {}, starts = {};
   for (const l of lights) {
     levels[l] = num(x.levels?.[l] ?? brightness, 5, 100, "Brightness"); dirs[l] = oneOf(x.dirs?.[l] ?? direction, DIRECTIONS, "Direction");
     motions[l] = oneOf(x.motions?.[l] ?? motion, MOTIONS, "Motion"); speeds[l] = num(x.speeds?.[l] ?? speed, 0, 100, "Speed");
+    starts[l] = num(x.starts?.[l] ?? 0, 0, START_MAX, "Color start");
   }
   return {
     name: text(x.name, "Name"), category: text(x.category, "Category"), favorite: x.favorite === true, colors,
@@ -186,6 +192,6 @@ export function cleanTheme(x, ids = []) {
     individual: x.individual === true, brightness, levels,
     // Individual Strands for motion: each strand its own motion and speed; directions are then per strand too.
     motionEach, motions, speeds,
-    dirEach: (x.dirEach === true || motionEach) && lights.length > 1, dirs,
+    dirEach: (x.dirEach === true || motionEach) && lights.length > 1, dirs, starts,
   };
 }
