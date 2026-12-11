@@ -73,6 +73,57 @@ test("DEV-001: a running test stops before a driver change: its frame on the way
   }
 });
 
+/** A driver whose next call to one method is held open until released: a test's setup step on its way. */
+function slow(name, log) {
+  const held = {};
+  const d = { name, calls: 0, holdNext(m) { let open; held[m] = new Promise((r) => { open = r; }); return () => open(); } };
+  for (const m of ["setPower", "setBrightness", "setColors"]) d[m] = async (v) => { d.calls++; log.push([name, m + "+"]); const h = held[m]; delete held[m]; if (h) await h; log.push([name, m + "-"]); };
+  return d;
+}
+const kitFor = (drivers, devs, paused) => new TestKit({ player: { pause: async (ids) => { paused.push(...ids); }, unpause: () => { paused.length = 0; } }, driver: (id) => drivers[id], device: (id) => devs[id] });
+
+test("DEV-001: a driver change while a test is still setting up (power, then brightness) waits for that step, then the test sends nothing more", async () => {
+  for (const [pattern, step] of [["color", "setPower"], ["color", "setBrightness"], ["motion", "setPower"], ["motion", "setBrightness"], ["points", "setBrightness"]]) {
+    const log = [], a = slow("A", log), paused = [], devs = { l1: { id: "l1", bulbs: 10 } };
+    const kit = kitFor({ l1: a }, devs, paused);
+    const open = a.holdNext(step);
+    let shown = "pending"; const sh = kit.show("l1", pattern).then((v) => { shown = v; }, (e) => { shown = e; });
+    await sleep(10); assert.deepEqual(log.at(-1), ["A", step + "+"], pattern + ": " + step + " is on its way");
+    let done = false; const r = kit.release(["l1"]).then(() => { done = true; });
+    await sleep(20); assert.ok(!done, pattern + ": release waits for " + step); assert.equal(kit.status(), null, "the test is already over");
+    open(); await r; await sh;
+    assert.equal(shown, null, pattern + ": the interrupted test returns quietly (it used to fail against a cleared run)");
+    assert.deepEqual(log.at(-1), ["A", step + "-"], pattern + ": nothing after the step that was on its way");
+    assert.deepEqual(paused, [], pattern + ": the player has the light back");
+    const n = a.calls; await sleep(300); assert.equal(a.calls, n, pattern + ": no frames or steps later either");
+  }
+});
+
+test("DEV-001: during a two-strand test, a change to the second light waits for its step, then neither light gets anything more", async () => {
+  const log = [], a = slow("A", log), b = slow("B", log), paused = [], devs = { l1: { id: "l1", bulbs: 10 }, l2: { id: "l2", bulbs: 10 } };
+  const kit = kitFor({ l1: a, l2: b }, devs, paused);
+  const open = b.holdNext("setPower");
+  const sh = kit.show("l1", "pair-first", { with: "l2" }); await sleep(10);
+  assert.deepEqual(log.at(-1), ["B", "setPower+"]);
+  const r = kit.release(["l2"]); await sleep(10); open(); await r;
+  assert.equal(await sh, null); assert.deepEqual(log.at(-1), ["B", "setPower-"], "no brightness or colors to either light after the change");
+  assert.deepEqual(paused, []);
+});
+
+test("DEV-001: a new test on the same light waits for the one it replaces; the old one sends nothing more", async () => {
+  const log = [], a = slow("A", log), paused = [], devs = { l1: { id: "l1", bulbs: 10 } };
+  const kit = kitFor({ l1: a }, devs, paused);
+  const open = a.holdNext("setBrightness");
+  const first = kit.show("l1", "color", { color: "#ff0000" }); await sleep(10);
+  const second = kit.show("l1", "off"); await sleep(10);
+  assert.deepEqual(log, [["A", "setPower+"], ["A", "setPower-"], ["A", "setBrightness+"]], "the new test has not touched the driver yet");
+  open(); await first; const st = await second;
+  assert.deepEqual(log, [["A", "setPower+"], ["A", "setPower-"], ["A", "setBrightness+"], ["A", "setBrightness-"], ["A", "setPower+"], ["A", "setPower-"]],
+    "the old step finished, the old color test never painted, then the new test turned it off");
+  assert.equal(st.pattern, "off"); assert.deepEqual(paused, ["l1"], "paused once, still paused for the new test");
+  await kit.stop(); assert.deepEqual(paused, []);
+});
+
 // Through the real save path: Settings > Devices > Edit, while a Moving Lights test runs and a theme plays.
 /** Counts the calls a pretend driver gets (pretend lights in the app do not keep a list). */
 const counted = (d) => { let n = 0; for (const k of ["setPower", "setBrightness", "setColors"]) { const f = d[k]; d[k] = async (v) => { n++; return f(v); }; } return () => n; };

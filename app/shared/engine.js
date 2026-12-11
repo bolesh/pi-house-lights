@@ -49,11 +49,21 @@ export function split(route, bulbs) {
   idx.forEach((i, j) => { out[i] = rest[j]; });
   return out;
 }
-/** TRACE-001: after Where It Hangs is changed, a part that is still there (same side and ends, drawn either way) keeps its own bulb count. */
+/** TRACE-001: after Where It Hangs is changed, a part that is still there (same side and ends, drawn either way) keeps its own bulb count.
+ *  Counts belong to each time the light passes along a part, not to the part's place: a light that goes out and back along the same
+ *  edge keeps both counts. The whole route unchanged keeps every count where it was; the whole route reversed keeps them reversed.
+ *  Otherwise each new part takes the first unused old part drawn the same way, then the first unused one drawn the other way. */
 export function keepCounts(route, old = []) {
-  const key = (v, a, b, c, d) => [v, a, b, c, d].join(","), counts = new Map();
-  for (const [v, a, b, c, d, n] of old) if (Number.isInteger(n)) { counts.set(key(v, a, b, c, d), n); counts.set(key(v, c, d, a, b), n); }
-  return route.map((r) => { const n = counts.get(key(...r.slice(0, 5))); return n == null ? r.slice(0, 5) : [...r.slice(0, 5), n]; });
+  const geo = (r) => r.slice(0, 5), key = (r) => r.slice(0, 5).join(","), rev = ([v, a, b, c, d]) => [v, c, d, a, b];
+  const count = (r) => (Number.isInteger(r?.[5]) ? r[5] : null), put = (r, n) => (n == null ? geo(r) : [...geo(r), n]);
+  if (!old.some((r) => count(r) != null)) return route.map(geo);
+  if (route.length === old.length) {
+    if (route.every((r, i) => key(r) === key(old[i]))) return route.map((r, i) => put(r, count(old[i])));
+    const back = old.slice().reverse();
+    if (route.every((r, i) => key(r) === key(rev(back[i])))) return route.map((r, i) => put(r, count(back[i])));
+  }
+  const used = new Set(), take = (k) => { const i = old.findIndex((o, n) => !used.has(n) && key(o) === k); if (i < 0) return -1; used.add(i); return i; };
+  return route.map((r) => { let i = take(key(r)); if (i < 0) i = take(key(rev(r))); return put(r, i < 0 ? null : count(old[i])); });
 }
 
 /** Where every bulb sits on the house drawing, and which color point it shows (one point per bulb).

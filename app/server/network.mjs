@@ -79,9 +79,16 @@ export function cleanConfig(raw) {
   }
   return { config: out, problems };
 }
+/** network.json text to settings. Throws (message like "is not valid JSON") unless it is valid JSON holding one { ... } object:
+ *  a list, a string, a number or null at the top is damaged too, and never read as the automatic choice (SEC-009). */
+export function readConfig(text) {
+  let raw; try { raw = JSON.parse(text); } catch { throw new Error("is not valid JSON"); }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error("must hold one { \"interfaces\", \"allow\", \"lights\" } object, not " + (Array.isArray(raw) ? "a list" : raw === null ? "null" : "a " + typeof raw));
+  return raw;
+}
 /** Trusts no connection: only this Pi itself can open the page, and no light can be reached. Used when network.json is damaged. */
 export const RESTRICTED = Object.freeze({ interfaces: Object.freeze([]), allow: Object.freeze([]), lights: Object.freeze([]) });
-/** Reads network.json. Missing = all automatic. Damaged (cannot be read, or not valid JSON) never widens trust (SEC-009): the last
+/** Reads network.json. Missing = all automatic. Damaged (cannot be read, not valid JSON, or not one { ... } object) never widens trust (SEC-009): the last
  *  good settings stay in use, or, if there were none since the app started, RESTRICTED. log(message) hears about problems, once per change. */
 export function configFile(file, log = () => {}) {
   let said = null, good = null;
@@ -95,8 +102,8 @@ export function configFile(file, log = () => {}) {
       if (said !== key) log("Network settings: network.json could not be read (" + (e?.code ?? "error") + ")." + (good ? " The last good settings stay in use." : " No connection is trusted until it is fixed: only this Pi itself can open the page.") + fix);
       said = key; return good ?? RESTRICTED;
     }
-    let raw; try { raw = JSON.parse(text); } catch {
-      if (said !== text) log("Network settings: network.json is not valid JSON." + (good ? " The last good settings stay in use." : " No connection is trusted until it is fixed: only this Pi itself can open the page.") + fix);
+    let raw; try { raw = readConfig(text); } catch (e) {
+      if (said !== text) log("Network settings: network.json " + e.message + "." + (good ? " The last good settings stay in use." : " No connection is trusted until it is fixed: only this Pi itself can open the page.") + fix);
       said = text; return good ?? RESTRICTED;
     }
     const { config, problems } = cleanConfig(raw);

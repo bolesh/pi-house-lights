@@ -6,10 +6,11 @@
 #   2. Runs the app's tests. If they fail it stops here, before the running app is touched.
 #   3. Checks the ports are free (or already the app's own), makes a copy of the checked app in release/, and checks the service file.
 #   4. Stops the app, copies your data (data/app) and the old service file to data/backups/before-update-<date> while nothing is writing,
-#      switches to the new copy and starts it.
+#      switches to the new copy and starts it. If the app cannot be stopped, it stops here and nothing is changed.
 #   5. Waits until the service is running AND its own process answers as Pi House Lights, with the version just installed.
 #      If it does not, or if anything fails once the app is stopped in step 4, it goes back by itself: the copy that worked before,
 #      its service file (and so its ports) and, if the new version ran, your data from step 4. Then it checks the old version answers.
+#      A first install that does not answer is stopped, taken out of startup and its service file removed; your data is kept.
 # The service runs release/current, never this git folder, so "git pull" changes nothing until this script has checked the new version.
 # It never touches your lights: a fresh install has no lights until you add one in Settings > Devices.
 # Other ports: PI_HOUSE_LIGHTS_PORTS=8091,80 bash setup/install.sh (the first is required; the others are optional).
@@ -168,7 +169,10 @@ go_back() { # what went wrong
   fi
   if [ -n "$RAN_NEW" ] && [ -d "$BACKUP/app" ]; then rm -rf "$DATA/app"; cp -a "$BACKUP/app" "$DATA/app"; fi
   sudo systemctl daemon-reload
-  if [ -z "$OLD_VERSION" ] || [ -z "$HAD_UNIT" ]; then go_back_hint; stop "Version $NEW could not be installed, and there was no earlier version here to go back to. See the message above."; fi
+  sudo systemctl reset-failed "$SERVICE" 2>/dev/null
+  # PI-012: a first install that failed is stopped, taken out of startup and its service file removed (above); data is as it was.
+  if [ -z "$HAD_UNIT" ]; then go_back_hint; stop "Version $NEW could not be installed. It was stopped and removed, so nothing runs at startup, and your data is kept.$([ -n "$SWITCHED" ] && echo " The new copy is kept in release/failed.") Fix the problem above, then run this script again."; fi
+  if [ -z "$OLD_VERSION" ]; then go_back_hint; stop "Version $NEW could not be installed, and there was no earlier version here to go back to. See the message above."; fi
   local data="your data as it was"; [ -n "$RAN_NEW" ] || data="your data untouched"
   if [ -z "$WAS_ACTIVE" ]; then stop "Version $NEW could not be installed. Version $OLD_VERSION is back in place, with $data. It was not running before, so it was not started."; fi
   say "Going back to the version that worked before ($OLD_VERSION)..."
@@ -179,7 +183,15 @@ go_back() { # what went wrong
   stop "Version $NEW did not work, and going back to $OLD_VERSION did not either. See: journalctl -u $SERVICE -n 50"
 }
 
-sudo systemctl stop "$SERVICE" 2>/dev/null || true
+# PI-009: nothing is backed up or switched unless the old version has really stopped. If it cannot be stopped, nothing was changed.
+stopped() { local s; s="$(systemctl show -p ActiveState --value "$SERVICE" 2>/dev/null || true)"; [ "$s" = inactive ] || [ "$s" = failed ] || [ -z "$s" ]; }
+if [ -n "$HAD_UNIT" ] || [ -n "$WAS_ACTIVE" ]; then
+  if ! sudo systemctl stop "$SERVICE" || ! stopped; then
+    rm -rf "$UNIT" "$NEXT"
+    running="It is no longer running"; systemctl is-active --quiet "$SERVICE" 2>/dev/null && running="It is still running"
+    stop "The app could not be stopped, so nothing was changed: version ${OLD_VERSION:-installed before} is still in place. $running. See: journalctl -u $SERVICE -n 50"
+  fi
+fi
 trap 'go_back "Something failed while switching (line $LINENO), after the app was stopped."' ERR
 mkdir -p "$BACKUP"
 [ -n "$(ls -A "$DATA/app" 2>/dev/null)" ] && cp -a "$DATA/app" "$BACKUP/app"
@@ -202,9 +214,7 @@ if ! wait_ready "$FIRST" "$NEW"; then
   echo "The new version did not start properly. What it said:" >&2
   journalctl -u "$SERVICE" -n 20 --no-pager >&2 2>/dev/null || true
   "$NODE" "$REPO/setup/ready.mjs" --port "$FIRST" --version "$NEW" >&2 || true
-  if [ -n "$MOVED_OLD" ]; then go_back "Version $NEW did not answer as the app."; fi
-  go_back_hint
-  stop "The app is not working yet. See: journalctl -u $SERVICE -n 50"
+  go_back "Version $NEW did not answer as the app." # an update goes back to the old version; a first install is taken out again (PI-012)
 fi
 trap - ERR
 echo "$NEW" >"$GOOD"

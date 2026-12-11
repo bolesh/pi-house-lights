@@ -95,6 +95,23 @@ test("SEC-009: a network.json that cannot be read (not missing) trusts no connec
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("SEC-009: valid JSON that is not one { ... } object (null, a list, a string, a number) is damaged: at startup it trusts nothing, later it keeps the last good settings", () => {
+  for (const bad of ["null", "[]", '["eth0"]', '"eth0"', "5", "true"]) {
+    const dir = mkdtempSync(join(tmpdir(), "net-")), f = join(dir, "network.json"), said = [];
+    try {
+      writeFileSync(f, bad);
+      let t = 0; const cfg = configFile(f, (m) => said.push(m)), h = new Home({ interfaces: () => readInterfaces(IFACES), config: cfg, now: () => t });
+      assert.ok(!h.page("192.168.50.7"), bad + " at startup: the home network is not trusted"); assert.ok(h.page("127.0.0.1"), bad);
+      assert.deepEqual(h.state.trusted, [], bad); assert.match(said.join(), /must hold one .* object.*No connection is trusted/, bad);
+      writeFileSync(f, JSON.stringify({ allow: ["10.66.0.0/24"] })); t = 31000;
+      assert.ok(h.page("10.66.0.9"), bad + ": fixed file is used"); assert.ok(h.page("192.168.50.7"));
+      writeFileSync(f, bad); t = 62000; said.length = 0;
+      assert.ok(h.page("10.66.0.9"), bad + " on reload: the last good settings stay"); assert.match(said.join(), /must hold one .* object.*last good settings/, bad);
+      assert.deepEqual(cfg(), { interfaces: null, allow: ["10.66.0.0/24"], lights: [] }, bad + " is never cached as good");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
 test("SEC-009: settings that throw, or interfaces that are not a list, trust no connection", () => {
   const h = new Home({ interfaces: () => readInterfaces(IFACES), config: () => { throw new Error("disk"); } });
   assert.ok(!h.page("192.168.50.7"));
@@ -144,6 +161,10 @@ test("SEC-009: the networks tool will not edit a damaged network.json (an edit w
   const { spawnSync } = await import("node:child_process"), { readFileSync } = await import("node:fs");
   const dir = mkdtempSync(join(tmpdir(), "net-")), f = join(dir, "network.json"), tool = new URL("../tools/networks.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
   try {
+    for (const bad of ["null", '["10.0.0.0/8"]', '"x"']) {
+      writeFileSync(f, bad); const r = spawnSync(process.execPath, [tool, "--data", dir, "allow", "10.8.0.0/24"], { encoding: "utf8" });
+      assert.equal(r.status, 1, bad); assert.match(r.stderr, /damaged/, bad); assert.equal(readFileSync(f, "utf8"), bad, bad + " left as it was");
+    }
     writeFileSync(f, '{ "interfaces": ["eth0"], "allow": [');
     const r = spawnSync(process.execPath, [tool, "--data", dir, "allow", "10.8.0.0/24"], { encoding: "utf8" });
     assert.equal(r.status, 1); assert.match(r.stderr, /damaged/); assert.equal(readFileSync(f, "utf8"), '{ "interfaces": ["eth0"], "allow": [', "file left as it was");

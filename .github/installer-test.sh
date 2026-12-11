@@ -112,10 +112,64 @@ grep -q "back on version $V2 (port 8090), with your data untouched" /tmp/out6c.t
 [ -f data/app/ci-marker.txt ] || fail "data was lost"
 pass "back on $V2 after a failure during the switch ($V4 not installed)"
 
+echo "== 6d. The running app cannot be stopped: nothing is changed (PI-009)"
+SHIM="$(mktemp -d)"
+# A sudo that refuses to stop the service (as a stuck service or a policy would), or says it did and leaves it running.
+cat >"$SHIM/sudo" <<'SH'
+#!/usr/bin/env bash
+if [ "$1 $2 $3" = "systemctl stop pi-house-lights" ]; then
+  [ "$SHIM_MODE" = refuse ] && { echo "Job for pi-house-lights.service canceled (CI)." >&2; exit 1; }
+  exit 0 # "pretend": says it stopped, but the app keeps running
+fi
+exec /usr/bin/sudo "$@"
+SH
+chmod +x "$SHIM/sudo"
+for mode in refuse pretend; do
+  BEFORE_PID="$(systemctl show -p MainPID --value "$SERVICE")"; BACKUPS="$(find data/backups -mindepth 1 -maxdepth 1 | wc -l)"; UNIT_SUM="$(sha256sum "/etc/systemd/system/$SERVICE.service")"
+  if SHIM_MODE=$mode PATH="$SHIM:$PATH" bash setup/install.sh >/tmp/out6d.txt 2>&1; then cat /tmp/out6d.txt; fail "$mode: the install went on although the app was not stopped"; fi
+  cat /tmp/out6d.txt
+  grep -q "The app could not be stopped, so nothing was changed: version $V2 is still in place. It is still running." /tmp/out6d.txt || fail "$mode: no message about the stop"
+  ! grep -q "Your data is copied" /tmp/out6d.txt || fail "$mode: a backup was taken while the app was running"
+  [ "$(find data/backups -mindepth 1 -maxdepth 1 | wc -l)" = "$BACKUPS" ] || fail "$mode: a new backup folder was made"
+  [ "$(systemctl show -p MainPID --value "$SERVICE")" = "$BEFORE_PID" ] || fail "$mode: the running app was restarted"
+  [ "$(health 8090 | field version)" = "$V2" ] || fail "$mode: the app is not still on $V2"
+  [ "$(cat release/current/VERSION)" = "$V2" ] || fail "$mode: release/current changed"
+  [ ! -d release/next ] || fail "$mode: release/next was left behind"
+  [ "$(sha256sum "/etc/systemd/system/$SERVICE.service")" = "$UNIT_SUM" ] || fail "$mode: the service file changed"
+  [ "$(cat data/last-good-version)" = "$V2" ] || fail "$mode: last-good-version changed"
+  [ -f data/app/ci-marker.txt ] || fail "$mode: data changed"
+done
+rm -rf "$SHIM"
+pass "a stop that fails, or leaves the app running, changes nothing ($V2 still running)"
+
 echo "== 7. Uninstall"
 bash setup/uninstall.sh
 ! systemctl is-active --quiet "$SERVICE" || fail "still running"
 [ ! -d release ] || fail "release/ left behind"
 [ -f data/app/ci-marker.txt ] || fail "uninstall removed data"
 pass "removed; data kept"
+
+echo "== 8. A first install that does not answer is taken out again; data kept; a fixed retry works (PI-012)"
+printf '\nthrow new Error("broken first install (CI)");\n' >>app/server/main.mjs
+git commit -qam "CI: broken first install"
+V5="$(short)"
+if PI_HOUSE_LIGHTS_WAIT=15 bash setup/install.sh >/tmp/out8.txt 2>&1; then cat /tmp/out8.txt; fail "a broken first install was reported as working"; fi
+cat /tmp/out8.txt
+grep -q "Version $V5 could not be installed. It was stopped and removed, so nothing runs at startup, and your data is kept. The new copy is kept in release/failed." /tmp/out8.txt || fail "no message about the cleanup"
+! systemctl is-active --quiet "$SERVICE" || fail "the failed first install is still running"
+! systemctl is-enabled --quiet "$SERVICE" 2>/dev/null || fail "the failed first install still starts at boot"
+[ ! -f "/etc/systemd/system/$SERVICE.service" ] || fail "the service file was left behind"
+[ ! -d release/current ] || fail "the failed copy was left as release/current"
+[ "$(cat release/failed/VERSION)" = "$V5" ] || fail "the failed copy is not kept in release/failed"
+[ ! -d release/next ] || fail "release/next was left behind"
+[ -f data/app/ci-marker.txt ] || fail "data was lost"
+[ "$(cat data/last-good-version)" = "$V2" ] || fail "last-good-version changed"
+git revert --no-edit HEAD >/dev/null
+V6="$(short)"
+bash setup/install.sh | tee /tmp/out8b.txt
+[ "$(health 8090 | field version)" = "$V6" ] || fail "the retry is not running $V6"
+[ "$(cat data/last-good-version)" = "$V6" ] || fail "the retry did not record $V6"
+[ -f data/app/ci-marker.txt ] || fail "the retry lost data"
+bash setup/uninstall.sh
+pass "failed first install removed, data kept; the retry installed $V6"
 echo "All installer checks passed."

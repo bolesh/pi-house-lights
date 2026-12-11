@@ -12,14 +12,15 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { Home, checkNet, cleanConfig, configFile } from "../server/network.mjs";
+import { Home, checkNet, cleanConfig, configFile, readConfig } from "../server/network.mjs";
 
 const { values: o, positionals: [cmd, arg] } = parseArgs({ allowPositionals: true, options: { data: { type: "string", default: fileURLToPath(new URL("../../data/app", import.meta.url)) } } });
 const dir = resolve(o.data), file = join(dir, "network.json");
 // A missing file is the automatic choice. A damaged one is never quietly replaced by an edit that starts from automatic (SEC-009).
 const load = () => {
   let text; try { text = readFileSync(file, "utf8"); } catch (e) { if (e?.code === "ENOENT") return cleanConfig(null).config; fail(`${file} could not be read (${e?.code ?? e}). Fix its permissions, or delete it to go back to the automatic choice.`); }
-  try { return cleanConfig(JSON.parse(text)).config; } catch { fail(`${file} is damaged (not valid JSON), so it was not changed. Fix it by hand, or delete it to go back to the automatic choice, then run this again.`); }
+  let raw; try { raw = readConfig(text); } catch (e) { fail(`${file} is damaged (it ${e.message}), so it was not changed. Fix it by hand, or delete it to go back to the automatic choice, then run this again.`); }
+  return cleanConfig(raw).config;
 };
 const save = (c) => {
   mkdirSync(dir, { recursive: true, mode: 0o700 });

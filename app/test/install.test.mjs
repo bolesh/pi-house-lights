@@ -59,18 +59,26 @@ test("PI-006: ready means the service is active and its own process answers as t
 
 test("PI-007: a consistent backup (app stopped), the old service file kept, automatic going back, and systemd-analyze's exit code respected", () => {
   const s = script();
-  order(s, "go_back() {", 'sudo systemctl stop "$SERVICE" 2>/dev/null || true', 'cp -a "$DATA/app" "$BACKUP/app"', 'cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"', 'mv "$NEXT" "$RELEASES/current"', 'sudo systemctl start "$SERVICE"');
+  order(s, "go_back() {", 'if ! sudo systemctl stop "$SERVICE" || ! stopped; then', 'cp -a "$DATA/app" "$BACKUP/app"', 'cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"', 'mv "$NEXT" "$RELEASES/current"', 'sudo systemctl start "$SERVICE"');
   order(s, "go_back() {", 'mv "$RELEASES/previous" "$RELEASES/current"', 'sudo install -m 644 "$BACKUP/$SERVICE.service" "$UNIT_PATH"', 'cp -a "$BACKUP/app" "$DATA/app"', 'wait_ready "$OLD_FIRST" "$OLD_VERSION"');
 });
 
-test("PI-009 / PI-010: once the app is stopped, any failure goes back (not only a failed readiness check), checked on the old version's own port", () => {
+test("PI-009 / PI-010 / PI-012: the app must really stop first; once it is stopped, any failure goes back (not only a failed readiness check), checked on the old version's own port", () => {
   const s = script();
   // The ERR trap is set right after the stop, and cleared only once the new version is ready.
-  order(s, 'sudo systemctl stop "$SERVICE" 2>/dev/null || true', "trap 'go_back ", 'mkdir -p "$BACKUP"', 'rm -rf "$RELEASES/previous"', 'mv "$NEXT" "$RELEASES/current"; SWITCHED=1',
+  order(s, 'if ! sudo systemctl stop "$SERVICE" || ! stopped; then', "trap 'go_back ", 'mkdir -p "$BACKUP"', 'rm -rf "$RELEASES/previous"', 'mv "$NEXT" "$RELEASES/current"; SWITCHED=1',
     'UNIT_CHANGED=1; sudo install -m 644 "$UNIT/final" "$UNIT_PATH"', 'RAN_NEW=1; sudo systemctl start "$SERVICE"', 'if ! wait_ready "$FIRST" "$NEW"', "trap - ERR", 'echo "$NEW" >"$GOOD"');
   // Going back undoes only what was changed, and puts the data back only when the new version ran.
   assert.match(s, /if \[ -n "\$SWITCHED" \]; then rm -rf "\$RELEASES\/failed"; mv "\$RELEASES\/current" "\$RELEASES\/failed"; fi/);
   assert.match(s, /if \[ -n "\$RAN_NEW" \] && \[ -d "\$BACKUP\/app" \]/);
+  // PI-009: a stop that fails (or leaves the app running) changes nothing: no backup, no switch, the new copy is removed.
+  assert.ok(!/systemctl stop "\$SERVICE" 2>\/dev\/null \|\| true/.test(s), "the stop's failure is no longer ignored");
+  order(s, 'if ! sudo systemctl stop "$SERVICE" || ! stopped; then', 'rm -rf "$UNIT" "$NEXT"', 'stop "The app could not be stopped, so nothing was changed', "trap 'go_back ", 'mkdir -p "$BACKUP"');
+  assert.match(s, /stopped\(\) \{[^\n]*ActiveState[^\n]*\[ "\$s" = inactive \] \|\| \[ "\$s" = failed \]/);
+  // PI-012: a readiness failure always goes through go_back, also on a first install (it used to skip it when nothing was moved).
+  order(s, 'if ! wait_ready "$FIRST" "$NEW"', 'go_back "Version $NEW did not answer as the app."', "trap - ERR", 'echo "$NEW" >"$GOOD"');
+  assert.ok(!/if \[ -n "\$MOVED_OLD" \]; then go_back/.test(s), "no first-install shortcut past the cleanup");
+  order(s, "go_back() {", 'sudo systemctl disable "$SERVICE"', 'sudo rm -f "$UNIT_PATH"', 'sudo systemctl daemon-reload', 'if [ -z "$HAD_UNIT" ]; then go_back_hint; stop "Version $NEW could not be installed. It was stopped and removed');
   // PI-010: the old first port comes from the old service file, read before it is replaced.
   order(s, 'OLD_FIRST="$(grep -oE', 'cp "$UNIT_PATH" "$BACKUP/$SERVICE.service"', 'sudo install -m 644 "$UNIT/final" "$UNIT_PATH"');
   assert.ok(!/wait_ready "\$OLD_VERSION"/.test(s), "the old version is never checked on the new port");

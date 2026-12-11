@@ -59,6 +59,25 @@ test("TRACE-001: an older route's own bulb counts survive an unchanged edit (leg
   assert.equal(lay.bulbs.filter((b) => b.x <= 400).length, 2, "2 bulbs on the first part");
 });
 
+test("TRACE-001: a light that goes out and back along the same edge keeps a count for each pass (unchanged, reversed and edited)", () => {
+  const old = [["front", 100, 300, 400, 300, 2], ["front", 400, 300, 100, 300, 8]]; // out along the gutter and back: 2 bulbs out, 8 back
+  assert.deepEqual(E.split(old, 10), [2, 8]);
+  const legs = E.legsOf(old); assert.equal(legs.length, 1, "one leg out and back");
+  const again = E.keepCounts(E.routeOf(legs), old);
+  assert.deepEqual(again, old, "unchanged out-and-back keeps 2 and 8 (was 5 and 5)");
+  assert.deepEqual(E.split(again, 10), [2, 8]);
+  // A three-pass route over one edge, reversed as a whole: the counts reverse with it.
+  const three = [["front", 0, 0, 100, 0, 1], ["front", 100, 0, 0, 0, 3], ["front", 0, 0, 100, 0, 6]];
+  const flipped = three.slice().reverse().map(([v, a, b, c, d]) => [v, c, d, a, b]);
+  assert.deepEqual(E.keepCounts(flipped, three).map((r) => r[5]), [6, 3, 1]);
+  assert.deepEqual(E.keepCounts(E.routeOf(E.legsOf(three)), three).map((r) => r[5]), [1, 3, 6], "unchanged three passes");
+  // A part added after the out-and-back: both passes keep their own count, the new part shares what is left.
+  const added = E.keepCounts([...E.routeOf(legs), ["back", 0, 0, 300, 0]], old);
+  assert.deepEqual(added.map((r) => r[5]), [2, 8, undefined]); assert.deepEqual(E.split(added, 16), [2, 8, 6]);
+  // The return pass moved: the out pass keeps 2, the moved one gets the rest.
+  assert.deepEqual(E.keepCounts([["front", 100, 300, 400, 300], ["front", 400, 300, 120, 330]], old).map((r) => r[5]), [2, undefined]);
+});
+
 test("TRACE-001: after a real edit, unchanged parts keep their counts and new or moved parts share what is left by length", () => {
   const old = [["front", 100, 300, 400, 300, 2], ["front", 400, 300, 700, 300, 8]];
   // A part added on the back: the two front parts keep 2 and 8; the back gets the rest of a 16-bulb strand.
