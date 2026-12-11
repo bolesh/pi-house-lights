@@ -179,3 +179,22 @@ test("Color Start: a strand's colors can begin part of the way along it; other l
   const fa = E.frame(a, 3, lay), fb = E.frame(b, 3, lay);
   assert.deepEqual(fb[a1][0], fa[a1][sh]); assert.deepEqual(fb[a2], fa[a2]);
 });
+test("each light can have its own colors, color width, block width, repeats and arrangement", () => {
+  const L = lay(), o = { colors: ["#00ff00", "#8000ff"], motion: "wave", speed: 30, direction: "ltr", arrangement: "gradient", width: 2, repeats: 1, lights: ["l1", "l2"] };
+  const t = th({ ...o, colorsEach: true, colorSets: { l1: ["#00ffff", "#ff00ff", "#0000ff"], l2: ["#00ff00", "#8000ff"], nope: ["#ffffff"] },
+    widthEach: true, widths: { l1: 3, l2: 1 }, blocks: { l1: 0, l2: 6 }, repeatsEach: true, repeatsBy: { l1: 3, l2: 1 },
+    arrangeEach: true, arrangements: { l1: "gradient", l2: "blocks" } });
+  assert.deepEqual([t.colorsEach, t.widthEach, t.repeatsEach, t.arrangeEach], [true, true, true, true]);
+  assert.deepEqual(Object.keys(t.colorSets), ["l1", "l2"], "only the theme's own lights are kept");
+  const one = th({ ...o, colors: ["#00ffff", "#ff00ff", "#0000ff"], width: 3, block: 0, repeats: 3, arrangement: "gradient" });
+  const two = th({ ...o, colors: ["#00ff00", "#8000ff"], width: 1, block: 6, repeats: 1, arrangement: "blocks" });
+  for (const s of [0, 0.8, 3.3]) { const f = E.frame(t, s, L); assert.deepEqual(f.l1, E.frame(one, s, L).l1); assert.deepEqual(f.l2, E.frame(two, s, L).l2); }
+  assert.deepEqual(E.allColors(t), ["#00ffff", "#ff00ff", "#0000ff", "#00ff00", "#8000ff"]);
+  const old = th(o);
+  assert.deepEqual([old.colorsEach, old.widthEach, old.repeatsEach, old.arrangeEach], [false, false, false, false]);
+  assert.deepEqual(old.colorSets, { l1: o.colors, l2: o.colors }); assert.deepEqual(old.arrangements, { l1: "gradient", l2: "gradient" });
+  assert.deepEqual(E.frame(old, 1, L), E.frame(th({ ...o, colorSets: { l1: ["#ffffff"] } }), 1, L), "a stored set is ignored while the switch is off");
+  assert.equal(th({ ...o, lights: ["l1"], colorsEach: true, arrangeEach: true }).colorsEach, false);
+  assert.throws(() => th({ ...o, colorsEach: true, colorSets: { l1: [] } }), /colors/);
+  assert.throws(() => th({ ...o, arrangeEach: true, arrangements: { l2: "zigzag" } }), /Arrangement/);
+});

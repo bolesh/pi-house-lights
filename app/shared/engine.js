@@ -132,10 +132,21 @@ export const dirOf = (th, id) => (th.dirEach ? th.dirs?.[id] ?? th.direction : t
 /** Motion and speed of one strand. A theme can give each strand its own (motionEach), e.g. Chase on one strand and Twinkle on another. */
 export const motionOf = (th, id) => (th.motionEach ? th.motions?.[id] ?? th.motion : th.motion);
 export const speedOf = (th, id) => (th.motionEach ? th.speeds?.[id] ?? th.speed : th.speed);
-/** The theme as one strand plays it (its own direction, motion and speed filled in). */
+/** Colors, Color Width / Block Width, Repeats and Arrangement per light (2026-12-10: so one strand can have slightly different colors).
+ *  Each has its own Same For All Strands / Individual Strands switch: colorsEach + colorSets, widthEach + widths and blocks,
+ *  repeatsEach + repeatsBy, arrangeEach + arrangements, all keyed by light id. */
+const per = (th, on, map, key, id) => (th[on] ? th[map]?.[id] ?? th[key] : th[key]);
+export const colorsOf = (th, id) => per(th, "colorsEach", "colorSets", "colors", id);
+export const arrangeOf = (th, id) => per(th, "arrangeEach", "arrangements", "arrangement", id);
+/** Every color a theme uses, for the small color dots next to its name. */
+export const allColors = (th) => (th.colorsEach ? [...new Set(th.lights.flatMap((l) => colorsOf(th, l)))] : th.colors);
+const EACH = ["dirEach", "motionEach", "colorsEach", "widthEach", "repeatsEach", "arrangeEach"];
+/** The theme as one light plays it (its own colors, widths, arrangement, direction, motion and speed filled in; no per-light switches left). */
 export const strand = (th, id) => {
-  if (!th.dirEach && !th.motionEach) return th;
-  return { ...th, direction: dirOf(th, id), motion: motionOf(th, id), speed: speedOf(th, id) };
+  if (!EACH.some((k) => th[k])) return th;
+  return { ...th, direction: dirOf(th, id), motion: motionOf(th, id), speed: speedOf(th, id), colors: colorsOf(th, id), arrangement: arrangeOf(th, id),
+    width: per(th, "widthEach", "widths", "width", id), block: per(th, "widthEach", "blocks", "block", id), repeats: per(th, "repeatsEach", "repeatsBy", "repeats", id),
+    ...Object.fromEntries(EACH.map((k) => [k, false])) };
 };
 export const withDir = strand;
 /** Color Start: each strand's colors can begin part of the way along it (0-95%), so a color sits on another side of the house.
@@ -178,20 +189,28 @@ export function cleanTheme(x, ids = []) {
   if (ids.length && !lights.length) throw new Error("Pick at least one light.");
   const colors = x.colors.map(hex), brightness = num(x.brightness, 5, 100, "Brightness"), direction = oneOf(x.direction, DIRECTIONS, "Direction");
   const motion = oneOf(x.motion, MOTIONS, "Motion"), speed = num(x.speed, 0, 100, "Speed"), motionEach = x.motionEach === true && lights.length > 1;
-  const levels = {}, dirs = {}, motions = {}, speeds = {}, starts = {};
+  const arrangement = oneOf(x.arrangement, ARRANGEMENTS, "Arrangement"), width = num(x.width, 1, 5, "Color width"), block = x.block ? num(x.block, 2, BLOCK_MAX, "Block width") : 0, repeats = num(x.repeats ?? 1, 1, 8, "Repeats");
+  const levels = {}, dirs = {}, motions = {}, speeds = {}, starts = {}, colorSets = {}, widths = {}, blocks = {}, repeatsBy = {}, arrangements = {};
   for (const l of lights) {
     levels[l] = num(x.levels?.[l] ?? brightness, 5, 100, "Brightness"); dirs[l] = oneOf(x.dirs?.[l] ?? direction, DIRECTIONS, "Direction");
     motions[l] = oneOf(x.motions?.[l] ?? motion, MOTIONS, "Motion"); speeds[l] = num(x.speeds?.[l] ?? speed, 0, 100, "Speed");
     starts[l] = num(x.starts?.[l] ?? 0, 0, START_MAX, "Color start");
+    const cs = x.colorSets?.[l]; if (cs !== undefined && (!Array.isArray(cs) || cs.length < 1 || cs.length > 8)) throw new Error("Pick 1 to 8 colors for each strand.");
+    colorSets[l] = cs === undefined ? colors : cs.map(hex); widths[l] = num(x.widths?.[l] ?? width, 1, 5, "Color width");
+    const bk = x.blocks?.[l] ?? block; blocks[l] = bk ? num(bk, 2, BLOCK_MAX, "Block width") : 0;
+    repeatsBy[l] = num(x.repeatsBy?.[l] ?? repeats, 1, 8, "Repeats"); arrangements[l] = oneOf(x.arrangements?.[l] ?? arrangement, ARRANGEMENTS, "Arrangement");
   }
+  const two = lights.length > 1;
   return {
     name: text(x.name, "Name"), category: text(x.category, "Category"), favorite: x.favorite === true, colors,
-    motion, speed, direction, arrangement: oneOf(x.arrangement, ARRANGEMENTS, "Arrangement"),
-    width: num(x.width, 1, 5, "Color width"), block: x.block ? num(x.block, 2, BLOCK_MAX, "Block width") : 0, repeats: num(x.repeats ?? 1, 1, 8, "Repeats"), lights,
+    motion, speed, direction, arrangement, width, block, repeats, lights,
     toggleStyle: oneOf(x.toggleStyle ?? "blend", ["blend", "dim"], "Color change"),
     individual: x.individual === true, brightness, levels,
     // Individual Strands for motion: each strand its own motion and speed; directions are then per strand too.
     motionEach, motions, speeds,
     dirEach: (x.dirEach === true || motionEach) && lights.length > 1, dirs, starts,
+    // Individual Strands for colors, widths, repeats and arrangement (2026-12-10). Off = every light uses the theme's own value.
+    colorsEach: x.colorsEach === true && two, colorSets, widthEach: x.widthEach === true && two, widths, blocks,
+    repeatsEach: x.repeatsEach === true && two, repeatsBy, arrangeEach: x.arrangeEach === true && two, arrangements,
   };
 }
