@@ -164,6 +164,18 @@ test("Lumary: one color per bulb, sending only the bulbs that change, one messag
   l.close();
 });
 
+test("Lumary: at most 4 messages a frame, biggest groups first; the rest follow with the next frames", async () => {
+  const f = fakeTuya("3.5", "a1b2c3d4e5f6g7h8"), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.5", connect: f.connect, home: testHome(), bulbs: 9, pace: [0, 0] });
+  const R = [255, 0, 0], G = [0, 255, 0], B = [0, 0, 255], W = [255, 255, 255], Y = [255, 255, 0], P = [255, 0, 255];
+  const sets = () => f.got.filter((g) => g[0] === "set").map((g) => g[1]), want = [R, R, R, G, G, B, W, Y, P];
+  await l.setColors(want);
+  assert.deepEqual(sets(), [{ 20: true, 21: "colour" }, { 61: paintData(9, bulbData(R, 100)) }, { 61: paintData(9, bulbData(G, 100), [3, 4]) }, { 61: paintData(9, bulbData(B, 100), [5]) }, { 61: paintData(9, bulbData(W, 100), [6]) }]);
+  await l.setColors(want);
+  assert.deepEqual(sets().slice(5), [{ 61: paintData(9, bulbData(Y, 100), [7]) }, { 61: paintData(9, bulbData(P, 100), [8]) }], "the next frame sends what was left");
+  await l.setColors(want); assert.equal(sets().length, 7, "then nothing is left to send");
+  l.close();
+});
+
 test("Tuya: a wrong Local Key is reported plainly", async () => {
   const f = fakeTuya("3.4", "a1b2c3d4e5f6g7h8", { accept: false }), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.4", connect: f.connect, home: testHome() });
   await assert.rejects(l.setPower(true), /did not accept the Local Key/);

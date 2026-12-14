@@ -133,7 +133,7 @@ export function paintData(count, color, list = null) {
   if (list) parts.push(Buffer.from([0x80 | list.length, ...list.map((i) => i + 1)]));
   return Buffer.concat(parts).toString("base64");
 }
-const MAX_LIST = 127, MAX_BULBS = 255, FRAME_GAP = 250, MSG_GAP = 60; // a list's length shares a byte with the 0x80 flag; a bulb's number is one byte
+const MAX_LIST = 127, MAX_BULBS = 255, FRAME_GAP = 250, MSG_GAP = 60, MAX_MSGS = 4; // a list's length shares a byte with the 0x80 flag; a bulb's number is one byte
 
 // ---------- The light ----------
 const MAX_BUF = 256 * 1024, MAX_WAITS = 16;
@@ -329,8 +329,9 @@ export class TuyaLight {
   }
   async setPower(on) { await this.#set({ 20: !!on }); this.#sent = null; this.#bulbs = null; this.#dark = !on; }
   async setBrightness(v) { this.#level = Math.min(100, Math.max(1, v)); if (this.#colors) await this.setColors(this.#colors); else if (this.#color) await this.setColor(this.#color); }
-  /** One color per bulb (Lumary strands: see paintData). Only bulbs whose color changed are sent, one message per color. A fresh start
-   *  (after a new connection, power or many changes) first fills the strand with its most common color, then lists the others. */
+  /** One color per bulb (Lumary strands: see paintData). Only bulbs whose color changed are sent, one message per color, the biggest
+   *  groups first and at most MAX_MSGS a call, so a frame stays short and Off is never stuck behind it (the rest go with the next frames).
+   *  A fresh start (after a new connection, power or many changes) first fills the strand with its most common color. */
   async setColors(colors) {
     this.#colors = colors;
     const n = Math.min(MAX_BULBS, this.#o.bulbs ?? colors.length), keys = Array.from({ length: n }, (_, i) => bulbData(colors[i] ?? [0, 0, 0], this.#level));
@@ -340,26 +341,29 @@ export class TuyaLight {
     }
     let prev = this.#dark === false ? this.#bulbs : null;
     if (prev && keys.filter((k, i) => k !== prev[i]).length > n / 2) prev = null;
-    const msgs = [];
+    const msgs = []; // [data, bulbs it sets, color]
     let todo = keys.map((k, i) => [k, i]);
     if (!prev) {
       const count = new Map(); for (const k of keys) count.set(k, (count.get(k) ?? 0) + 1);
       const base = [...count].sort((a, b) => b[1] - a[1])[0][0];
-      msgs.push(paintData(n, base)); todo = todo.filter(([k]) => k !== base);
+      msgs.push([paintData(n, base), null, base]); todo = todo.filter(([k]) => k !== base);
     } else todo = todo.filter(([k, i]) => k !== prev[i]);
     const groups = new Map(); for (const [k, i] of todo) groups.set(k, [...(groups.get(k) ?? []), i]);
-    for (const [k, list] of groups) for (let j = 0; j < list.length; j += MAX_LIST) msgs.push(paintData(n, k, list.slice(j, j + MAX_LIST)));
+    for (const [k, list] of [...groups].sort((x, y) => y[1].length - x[1].length))
+      for (let j = 0; j < list.length; j += MAX_LIST) msgs.push([paintData(n, k, list.slice(j, j + MAX_LIST)), list.slice(j, j + MAX_LIST), k]);
     if (!msgs.length) return;
-    this.#bulbs = null; // until every message is through, the light's colors are not known
     // Gentle: a real strand missed answers when sent to nonstop, so frames are at least FRAME_GAP apart and messages MSG_GAP apart.
     const [frameGap, msgGap] = this.#o.pace;
     await this.#pause(this.#lastFrame + frameGap - Date.now()); this.#lastFrame = Date.now();
-    for (const [j, m] of msgs.entries()) {
+    const now = prev ? [...prev] : Array(n).fill(null); this.#bulbs = null; // until a message is through, the light's colors are not known
+    for (const [j, [m, list, k]] of msgs.slice(0, MAX_MSGS).entries()) {
       if (j) await this.#pause(msgGap);
       if (j === 0 && this.#dark !== false) await this.#set({ 20: true, 21: "colour" }); // on its own: the strand reports these apart from 61
       await this.#set({ 61: m });
+      this.#dark = false; this.#sent = null;
+      if (!list) now.splice(0, n, ...Array(n).fill(k)); else for (const i of list) now[i] = k;
+      this.#bulbs = [...now];
     }
-    this.#dark = false; this.#sent = null; this.#bulbs = keys;
   }
   /** One color for the whole strand. Sent only when it changes. Black switches the light off (Tuya's dimmest color is still lit), and the next
    *  color switches it back on. After a new connection the app does not know whether the light is on, so it says so again. */
