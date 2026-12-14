@@ -1,4 +1,4 @@
-// Tuya Wi-Fi driver (Smart Life, Tuya and brands built on them, such as Lumary). Not yet tried on a real light.
+// Tuya Wi-Fi driver (Smart Life, Tuya and brands built on them, such as Lumary). Tried on real Lumary L-PO60F1 strands (protocol 3.5).
 // Talks to the light directly on the home network (TCP port 6668), with no cloud, using its Device ID and Local Key.
 // Protocols 3.3, 3.4 and 3.5, following the open-source tinytuya project (https://github.com/jasonacox/tinytuya).
 // The whole strand shows one color (data points 20 power, 21 mode, 24 color: the common "v2" light set). Lights with other data points are
@@ -117,6 +117,24 @@ export function colorData([r, g, b], level) {
   return [h, s, v].map((n) => n.toString(16).padStart(4, "0")).join("");
 }
 
+/** One bulb's color for data point 61, as 12 hex digits (hue, saturation, value), rounded a little so a theme's colors group into
+ *  fewer messages. Black is value 0 (that bulb dark). level: 1-100. */
+export function bulbData([r, g, b], level) {
+  if (Math.max(r, g, b) === 0) return "000000000000";
+  const [h, s, v] = [0, 4, 8].map((i) => parseInt(colorData([r, g, b], level).slice(i, i + 4), 16));
+  const q = (x, step, lo, hi) => Math.min(hi, Math.max(lo, Math.round(x / step) * step));
+  return [q(h, 5, 0, 355), q(s, 50, 0, 1000), q(v, 50, 10, 1000)].map((n) => n.toString(16).padStart(4, "0")).join("");
+}
+/** Per-bulb colors (Lumary strands; found on a real L-PO60F1, which never lists data point 61 but takes it). The value is base64 of
+ *  00 01, the bulb count (2 bytes), then 00 (every bulb) or 01 (only the bulbs listed), the color (bulbData, 6 bytes),
+ *  and for 01: one byte 0x80 + how many, then one byte per bulb, counted from 1 (bulb 0 is ignored). Bulbs not listed keep their color. */
+export function paintData(count, color, list = null) {
+  const parts = [Buffer.from([0, 1, (count >> 8) & 255, count & 255, list ? 1 : 0]), Buffer.from(color, "hex")];
+  if (list) parts.push(Buffer.from([0x80 | list.length, ...list.map((i) => i + 1)]));
+  return Buffer.concat(parts).toString("base64");
+}
+const MAX_LIST = 127, MAX_BULBS = 255, FRAME_GAP = 250, MSG_GAP = 60; // a list's length shares a byte with the 0x80 flag; a bulb's number is one byte
+
 // ---------- The light ----------
 const MAX_BUF = 256 * 1024, MAX_WAITS = 16;
 const KEY_HELP = "Check the Local Key and the protocol version.";
@@ -161,11 +179,12 @@ const judge = {
 
 export class TuyaLight {
   #o; #sock = null; #pending = null; #gen = 0; #buf = Buffer.alloc(0); #seq = 0; #key = null; #waits = []; #negotiate = null; #connecting = null; #beat = null; #used = 0; #ip = null;
-  #level = 100; #color = null; #sent = null; #dark = null; #profile = null;
+  #level = 100; #color = null; #sent = null; #dark = null; #profile = null; #colors = null; #bulbs = null; #lastFrame = 0;
+  #pause(ms) { return ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve(); }
   /** { id, host, key (Local Key), version "3.3" | "3.4" | "3.5", log, home (network.mjs Home), unverified (see #checkProfile);
    *  for tests: connect(host, port), address(host) (checks the light is at home), waitMs } */
   constructor(o) {
-    this.#o = { connect: (h, p) => new Socket().connect(p, h), address: (h) => lightAddress(h, o.home ? { home: o.home } : {}), log: () => {}, waitMs: WAIT_MS, unverified: false, ...o };
+    this.#o = { connect: (h, p) => new Socket().connect(p, h), address: (h) => lightAddress(h, o.home ? { home: o.home } : {}), log: () => {}, waitMs: WAIT_MS, unverified: false, pace: [FRAME_GAP, MSG_GAP], ...o };
   }
   get #v() { return this.#o.version; }
   #localKey() { return Buffer.from(this.#o.key, "latin1"); }
@@ -233,12 +252,20 @@ export class TuyaLight {
         continue;
       }
       const w = this.#waitFor(m);
-      if (!w) continue; // the light's own news, or a reply to something no longer waited for
+      if (!w) { this.#echo(m); continue; } // the light's own news, or a reply to something no longer waited for
       if (m.bad) { w.no(new Error("The light's reply could not be trusted: " + m.bad + ". " + KEY_HELP)); continue; }
       if (m.ret !== 0) { const why = text(m.payload); w.no(new Error(`The light refused the command (code ${m.ret}${why ? ": " + why : ""}). ` + KEY_HELP)); continue; }
       let r; try { r = w.judge(m); } catch (e) { w.no(e); continue; }
       if (r) w.ok(r.value);
     }
+  }
+  /** A real Lumary strand (3.5) reports every per-bulb setting (61) it takes as its own news (command 8), and now and then sends no other answer.
+   *  News holding exactly what a per-bulb command set (a long one-off value, so never a coincidence) completes it. Other news never does (TUYA-007). */
+  #echo(m) {
+    if (this.#v !== "3.5" || m.cmd !== CMD.STATUS || m.bad || m.ret !== 0 || !m.payload?.length) return;
+    const d = dpsOf(jsonOf(m.payload)); if (!d) return;
+    const w = this.#waits.find((x) => x.cmd === CMD.CONTROL_NEW && typeof x.judge.sent?.["61"] === "string" && Object.entries(x.judge.sent).every(([k, v]) => d[k] === v));
+    if (w) w.ok(d);
   }
   #write(b) { if (!this.#sock) throw new Error("not responding"); this.#sock.write(b); }
   /** Ends the connection (or the one being made): every wait and timer goes with it. What the app knew about the light is forgotten too
@@ -248,7 +275,7 @@ export class TuyaLight {
     clearInterval(this.#beat); this.#beat = null;
     this.#pending?.destroy(); this.#pending = null;
     this.#sock?.destroy(); this.#sock = null; this.#key = null; this.#ip = null; this.#buf = Buffer.alloc(0);
-    this.#sent = null; this.#dark = null; this.#profile = null;
+    this.#sent = null; this.#dark = null; this.#profile = null; this.#bulbs = null;
     const n = this.#negotiate; this.#negotiate = null; n?.no(e);
     const waits = this.#waits; this.#waits = []; for (const w of waits) w.no(e);
   }
@@ -297,15 +324,47 @@ export class TuyaLight {
       await this.#checkProfile();
       const t = Math.floor(Date.now() / 1000), id = this.#o.id;
       const body = this.#v === "3.3" ? { devId: id, uid: id, t: String(t), dps } : { protocol: 5, t, data: { dps } };
-      await this.#send(this.#v === "3.3" ? CMD.CONTROL : CMD.CONTROL_NEW, Buffer.from(JSON.stringify(body)), judge.control(Object.fromEntries(Object.entries(dps).map(([k, v]) => [String(k), v]))));
+      await this.#send(this.#v === "3.3" ? CMD.CONTROL : CMD.CONTROL_NEW, Buffer.from(JSON.stringify(body)), (() => { const s = Object.fromEntries(Object.entries(dps).map(([k, v]) => [String(k), v])); return Object.assign(judge.control(s), { sent: s }); })());
     } catch (e) { this.#drop(e); throw e; }
   }
-  async setPower(on) { await this.#set({ 20: !!on }); this.#sent = null; this.#dark = !on; }
-  async setBrightness(v) { this.#level = Math.min(100, Math.max(1, v)); if (this.#color) await this.setColor(this.#color); }
+  async setPower(on) { await this.#set({ 20: !!on }); this.#sent = null; this.#bulbs = null; this.#dark = !on; }
+  async setBrightness(v) { this.#level = Math.min(100, Math.max(1, v)); if (this.#colors) await this.setColors(this.#colors); else if (this.#color) await this.setColor(this.#color); }
+  /** One color per bulb (Lumary strands: see paintData). Only bulbs whose color changed are sent, one message per color. A fresh start
+   *  (after a new connection, power or many changes) first fills the strand with its most common color, then lists the others. */
+  async setColors(colors) {
+    this.#colors = colors;
+    const n = Math.min(MAX_BULBS, this.#o.bulbs ?? colors.length), keys = Array.from({ length: n }, (_, i) => bulbData(colors[i] ?? [0, 0, 0], this.#level));
+    if (keys.every((k) => k === "000000000000")) {
+      if (this.#dark !== true) { await this.#set({ 20: false }); this.#dark = true; this.#bulbs = null; }
+      return;
+    }
+    let prev = this.#dark === false ? this.#bulbs : null;
+    if (prev && keys.filter((k, i) => k !== prev[i]).length > n / 2) prev = null;
+    const msgs = [];
+    let todo = keys.map((k, i) => [k, i]);
+    if (!prev) {
+      const count = new Map(); for (const k of keys) count.set(k, (count.get(k) ?? 0) + 1);
+      const base = [...count].sort((a, b) => b[1] - a[1])[0][0];
+      msgs.push(paintData(n, base)); todo = todo.filter(([k]) => k !== base);
+    } else todo = todo.filter(([k, i]) => k !== prev[i]);
+    const groups = new Map(); for (const [k, i] of todo) groups.set(k, [...(groups.get(k) ?? []), i]);
+    for (const [k, list] of groups) for (let j = 0; j < list.length; j += MAX_LIST) msgs.push(paintData(n, k, list.slice(j, j + MAX_LIST)));
+    if (!msgs.length) return;
+    this.#bulbs = null; // until every message is through, the light's colors are not known
+    // Gentle: a real strand missed answers when sent to nonstop, so frames are at least FRAME_GAP apart and messages MSG_GAP apart.
+    const [frameGap, msgGap] = this.#o.pace;
+    await this.#pause(this.#lastFrame + frameGap - Date.now()); this.#lastFrame = Date.now();
+    for (const [j, m] of msgs.entries()) {
+      if (j) await this.#pause(msgGap);
+      if (j === 0 && this.#dark !== false) await this.#set({ 20: true, 21: "colour" }); // on its own: the strand reports these apart from 61
+      await this.#set({ 61: m });
+    }
+    this.#dark = false; this.#sent = null; this.#bulbs = keys;
+  }
   /** One color for the whole strand. Sent only when it changes. Black switches the light off (Tuya's dimmest color is still lit), and the next
    *  color switches it back on. After a new connection the app does not know whether the light is on, so it says so again. */
   async setColor(c) {
-    this.#color = c;
+    this.#color = c; this.#bulbs = null;
     if (Math.max(...c) === 0) { if (this.#dark !== true) { await this.#set({ 20: false }); this.#dark = true; this.#sent = null; } return; }
     const data = colorData(c, this.#level);
     if (data === this.#sent && this.#dark === false) return;

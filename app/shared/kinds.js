@@ -65,8 +65,9 @@ export const KINDS = {
   },
 };
 // Lumary lights are built on Tuya: the same driver and settings, listed under its own name so people find it.
-KINDS.lumary = { ...KINDS.tuya, name: "Lumary", driver: "tuya",
-  help: "Lumary lights run on Tuya. The app runs them on your network with three things from the Tuya developer site (see docs/tuya-lights.md). The whole strand shows one color at a time." };
+// Lumary strands take a color for every bulb (hidden data point 61, found on a real L-PO60F1), so themes show as designed.
+KINDS.lumary = { ...KINDS.tuya, name: "Lumary", driver: "tuya", paint: "bulbs", most: 250,
+  help: "Lumary lights run on Tuya. The app runs them on your network with three things from the Tuya developer site (see docs/tuya-lights.md), and gives every bulb its own color." };
 for (const k of Object.keys(KINDS)) if (!KINDS[k]) delete KINDS[k];
 /** The driver file a kind uses (Lumary uses Tuya's). */
 export const driverOf = (kind) => KINDS[kind]?.driver ?? kind;

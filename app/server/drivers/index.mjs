@@ -10,7 +10,7 @@ export const MAKERS = {
   pretend: () => pretendLight({ keep: false }),
   govee: (d, ctx) => d.type === "bulb" ? new GoveeBulb((c, x) => { const f = ctx.govee(); if (!f) throw new Error("not responding"); return f.command(d.id, c, x); }, { status: async () => ctx.govee()?.status(d.id) ?? null }) : new Strand((c, x) => { const f = ctx.govee(); if (!f) throw new Error("not responding"); return f.command(d.id, c, x); }, { bulbs: d.bulbs, points: d.bulbs, exact: true, status: async () => ctx.govee()?.status(d.id) ?? null }),
   wled: (d, ctx) => new Wled(d.host, { bulbs: d.bulbs, home: ctx.home }),
-  tuya: (d, ctx) => new TuyaLight({ id: d.device, host: d.host, key: d.key, version: d.version, log: ctx.log, home: ctx.home, unverified: d.check === "experimental" }),
+  tuya: (d, ctx) => new TuyaLight({ id: d.device, host: d.host, key: d.key, version: d.version, log: ctx.log, home: ctx.home, unverified: d.check === "experimental", bulbs: d.bulbs }),
 };
 
 /** The driver for one saved light (Lumary uses Tuya's). Lights that show one color at a time are wrapped so they can play any theme. */

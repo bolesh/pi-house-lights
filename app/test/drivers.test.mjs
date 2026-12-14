@@ -5,7 +5,7 @@ import { createCipheriv, createHmac, randomBytes } from "node:crypto";
 import { KINDS, GROUPS, cleanKind, driverOf, forPage } from "../shared/kinds.js";
 import { cleanDevice } from "../server/store.mjs";
 import { Wled } from "../server/drivers/wled.mjs";
-import { TuyaLight, pack, unpack, colorData, crc32, CMD } from "../server/drivers/tuya.mjs";
+import { TuyaLight, pack, unpack, colorData, bulbData, paintData, crc32, CMD } from "../server/drivers/tuya.mjs";
 import { testHome } from "./fixtures/home.mjs";
 import { fakeWled } from "./fixtures/wled.mjs";
 import { oneColor, makeDriver, MAKERS } from "../server/drivers/index.mjs";
@@ -96,7 +96,7 @@ test("Tuya 3.5: the length leaves out the end marker, like tinytuya and real lig
 });
 
 /** A pretend Tuya light: agrees a session key like a real one and answers every command. */
-function fakeTuya(v, localKey, { accept = true } = {}) {
+function fakeTuya(v, localKey, { accept = true, echo = false } = {}) {
   const lk = Buffer.from(localKey, "latin1"), got = [];
   let key = lk, mine = null, buf = Buffer.alloc(0), sock;
   const connect = () => {
@@ -116,7 +116,8 @@ function fakeTuya(v, localKey, { accept = true } = {}) {
           else { const c = createCipheriv("aes-128-gcm", lk, sockState.theirs.subarray(0, 12)); key = Buffer.concat([c.update(mix), c.final()]).subarray(0, 16); }
           got.push(["finish"]);
         } else if (m.cmd === CMD.CONTROL || m.cmd === CMD.CONTROL_NEW) {
-          const j = JSON.parse(m.payload.toString()); got.push(["set", j.dps ?? j.data.dps]); reply(m.cmd, Buffer.alloc(0));
+          const j = JSON.parse(m.payload.toString()), dps = j.dps ?? j.data.dps; got.push(["set", dps]);
+          if (echo && "61" in dps) reply(CMD.STATUS, Buffer.from(JSON.stringify({ protocol: 4, data: { dps } }))); else reply(m.cmd, Buffer.alloc(0)); // echo: like the real strand, only its news
         } else if (m.cmd === CMD.HEARTBEAT) reply(CMD.HEARTBEAT, Buffer.alloc(0));
         else if (m.cmd === CMD.DP_QUERY || m.cmd === CMD.DP_QUERY_NEW) { got.push(["query"]); reply(m.cmd, Buffer.from(JSON.stringify({ dps: { 20: true, 21: "colour", 24: "000003e803e8" } }))); }
       }
@@ -137,6 +138,29 @@ for (const v of ["3.3", "3.4", "3.5"]) test(`Tuya ${v}: agrees a key, turns on a
   const sets = f.got.filter((g) => g[0] === "set").map((g) => g[1]);
   assert.deepEqual(sets, [{ 20: true }, { 21: "colour", 24: "000003e803e8" }, { 21: "colour", 24: "000003e801f4" }]);
   assert.equal(f.got.filter((g) => g[0] === "start").length, v === "3.3" ? 0 : 1);
+  l.close();
+});
+
+test("Lumary per-bulb data (data point 61): the messages that worked on a real L-PO60F1", () => {
+  assert.equal(Buffer.from(paintData(60, "000003e803e8"), "base64").toString("hex"), "0001003c00000003e803e8"); // all red
+  const first20 = Buffer.from(paintData(60, "007803e803e8", Array.from({ length: 20 }, (_, i) => i)), "base64").toString("hex");
+  assert.equal(first20, "0001003c01007803e803e894" + Array.from({ length: 20 }, (_, i) => (i + 1).toString(16).padStart(2, "0")).join("")); // first 20 green (bulbs are counted from 1)
+  assert.equal(bulbData([0, 0, 0], 100), "000000000000");
+  assert.equal(bulbData([255, 0, 0], 100), "000003e803e8");
+  assert.equal(bulbData([255, 0, 0], 50), "000003e801f4");
+});
+
+test("Lumary: one color per bulb, sending only the bulbs that change, one message per color", async () => {
+  const f = fakeTuya("3.5", "a1b2c3d4e5f6g7h8"), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.5", connect: f.connect, home: testHome(), bulbs: 4, pace: [0, 0] });
+  const R = [255, 0, 0], G = [0, 255, 0], B = [0, 0, 255], K = [0, 0, 0];
+  const sets = () => f.got.filter((g) => g[0] === "set").map((g) => g[1]);
+  await l.setColors([R, R, G, R]);
+  assert.deepEqual(sets(), [{ 20: true, 21: "colour" }, { 61: paintData(4, bulbData(R, 100)) }, { 61: paintData(4, bulbData(G, 100), [2]) }]);
+  await l.setColors([R, R, G, R]); assert.equal(sets().length, 3, "nothing changed, nothing sent");
+  await l.setColors([B, R, G, K]);
+  assert.deepEqual(sets().slice(3), [{ 61: paintData(4, bulbData(B, 100), [0]) }, { 61: paintData(4, "000000000000", [3]) }]);
+  await l.setBrightness(50); assert.equal(sets().length, 9, "a new brightness repaints: fill with the most common color, then the rest");
+  await l.setColors([K, K, K, K]); assert.deepEqual(sets().at(-1), { 20: false });
   l.close();
 });
 
@@ -167,4 +191,13 @@ test("one-color lights step through a theme's colors every 3 seconds, skipping n
 test("makeDriver wraps one-color kinds only", () => {
   assert.equal(makeDriver({ driver: "tuya", device: "bf1234567890abcdefgh", host: "x", key: "a1b2c3d4e5f6g7h8", version: "3.3" }, { govee: () => null, log: () => {} }).oneColor, true);
   assert.equal(makeDriver({ driver: "wled", host: "x", bulbs: 3 }, { govee: () => null }).oneColor, undefined);
+  assert.equal(makeDriver({ driver: "lumary", device: "bf1234567890abcdefgh", host: "x", key: "a1b2c3d4e5f6g7h8", version: "3.5", bulbs: 60 }, { govee: () => null, log: () => {} }).oneColor, undefined);
+});
+
+test("Lumary: a per-bulb command is done when the strand's news echoes it exactly (a real strand often sends nothing else)", async () => {
+  const f = fakeTuya("3.5", "a1b2c3d4e5f6g7h8", { echo: true }), l = new TuyaLight({ id: "bf1234567890abcdefgh", host: "192.168.1.60", key: "a1b2c3d4e5f6g7h8", version: "3.5", connect: f.connect, home: testHome(), bulbs: 3, pace: [0, 0] });
+  await l.setPower(true);
+  await l.setColors([[255, 0, 0], [0, 255, 0], [255, 0, 0]]);
+  assert.equal(f.got.filter((g) => g[0] === "set").length, 3);
+  l.close();
 });
