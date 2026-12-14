@@ -84,6 +84,17 @@ test("Tuya messages pack and unpack for 3.3, 3.4 and 3.5: the app's without a re
   }
 });
 
+// Found on a real Lumary light (3.5): its length field counts nonce, data and tag but not the 4-byte end marker, as tinytuya sends it.
+// The light's key reply header below is copied from a real one (80 bytes after the 18-byte header, then the end marker: 102 in all).
+test("Tuya 3.5: the length leaves out the end marker, like tinytuya and real lights", () => {
+  const key = Buffer.from("0123456789abcdef"), m = pack("3.5", key, 1, CMD.NEG_START, randomBytes(16));
+  assert.equal(m.length, 66); // what tinytuya sends for the same message
+  assert.equal(m.readUInt32BE(14), 44);
+  assert.equal(m.readUInt32BE(14), m.length - 18 - 4);
+  const real = Buffer.from("000066990000000039f90000000400000050", "hex");
+  assert.equal(18 + real.readUInt32BE(14) + 4, 102);
+});
+
 /** A pretend Tuya light: agrees a session key like a real one and answers every command. */
 function fakeTuya(v, localKey, { accept = true } = {}) {
   const lk = Buffer.from(localKey, "latin1"), got = [];

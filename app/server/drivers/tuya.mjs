@@ -27,7 +27,7 @@ export function pack(v, key, seq, cmd, payload, iv = randomBytes(12), ret = null
   if (v === "3.5") {
     const head = Buffer.alloc(18); head.writeUInt32BE(P66, 0); head.writeUInt16BE(0, 4); head.writeUInt32BE(seq, 6); head.writeUInt32BE(cmd, 10);
     const plain = Buffer.concat([rc, NO_HEADER.has(cmd) ? payload : Buffer.concat([Buffer.from("3.5"), Buffer.alloc(12), payload])]);
-    head.writeUInt32BE(12 + plain.length + 16 + 4, 14); // nonce, data, tag and the end marker
+    head.writeUInt32BE(12 + plain.length + 16, 14); // nonce, data and tag: in 3.5 the length leaves out the end marker (tinytuya, checked on a real light)
     const c = createCipheriv("aes-128-gcm", key, iv); c.setAAD(head.subarray(4));
     const body = Buffer.concat([c.update(plain), c.final()]), tag = c.getAuthTag(), end = Buffer.alloc(4); end.writeUInt32BE(S66);
     return Buffer.concat([head, iv, body, tag, end]);
@@ -69,8 +69,8 @@ export function unpack(v, key, buf, { fromLight = true } = {}) {
     }
     const six = pre === P66, hl = six ? 18 : 16, tail = six ? 20 : v === "3.4" ? 36 : 8; // what follows the data: tag + end, HMAC + end, or CRC + end
     if (buf.length < hl) break;
-    const len = buf.readUInt32BE(hl - 4), total = hl + len;
-    if (len > MAX_LEN || len < (six ? 12 + tail : tail)) { skip(4); continue; } // not a real length: look for the next start
+    const len = buf.readUInt32BE(hl - 4), total = hl + len + (six ? 4 : 0); // 3.5: the length counts nonce, data and tag, not the end marker
+    if (len > MAX_LEN || len < (six ? 12 + 16 : tail)) { skip(4); continue; } // not a real length: look for the next start
     if (buf.length < total) break;
     if (buf.readUInt32BE(total - 4) !== (six ? S66 : S55)) { skip(4); continue; } // no end marker where the length says: not a message
     const m = buf.subarray(0, total); buf = buf.subarray(total);

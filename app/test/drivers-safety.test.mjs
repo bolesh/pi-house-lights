@@ -23,7 +23,7 @@ function fromLight(v, key, seq, cmd, ret, payload, { encrypt = true, version = f
   if (v === "3.5") {
     const head = Buffer.concat([u32(0x00006699), Buffer.from([0, 0]), u32(seq), u32(cmd)]), iv = randomBytes(12);
     const plain = Buffer.concat([u32(ret), payload]);
-    const len = 12 + plain.length + 16 + 4, h = Buffer.concat([head, u32(len)]);
+    const len = 12 + plain.length + 16, h = Buffer.concat([head, u32(len)]);
     const c = createCipheriv("aes-128-gcm", key, iv); c.setAAD(h.subarray(4));
     const enc = Buffer.concat([c.update(plain), c.final()]);
     return Buffer.concat([h, iv, enc, c.getAuthTag(), u32(0x00009966)]);

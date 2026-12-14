@@ -20,7 +20,7 @@ export function fromLight(v, key, seq, cmd, ret, payload, { header = !NO_HEADER.
   payload = Buffer.from(payload);
   const rc = ret === null ? Buffer.alloc(0) : u32(ret), vh = header && payload.length ? Buffer.concat([Buffer.from(v), Buffer.alloc(12)]) : Buffer.alloc(0);
   if (v === "3.5") {
-    const iv = randomBytes(12), plain = Buffer.concat([rc, vh, payload]), h = Buffer.concat([u32(0x00006699), Buffer.from([0, 0]), u32(seq), u32(cmd), u32(12 + plain.length + 16 + 4)]);
+    const iv = randomBytes(12), plain = Buffer.concat([rc, vh, payload]), h = Buffer.concat([u32(0x00006699), Buffer.from([0, 0]), u32(seq), u32(cmd), u32(12 + plain.length + 16)]); // 3.5: the length leaves out the end marker
     const c = createCipheriv("aes-128-gcm", key, iv); c.setAAD(h.subarray(4));
     const enc = Buffer.concat([c.update(plain), c.final()]);
     return Buffer.concat([h, iv, enc, c.getAuthTag(), u32(0x00009966)]);
